@@ -1,6 +1,6 @@
 # RMR
 
-[![M8ven Verified](https://m8ven.ai/badge/mcp/umsuitdoy/rmr?variant=verified)](https://m8ven.ai/mcp/umsuitdoy/rmr?s=readme)
+[![M8ven Verified](https://m8ven.ai/badge/mcp/umsuitdoy-rmr-eesvjs?v=004315c8add9b5d87216a7d8e6f27331&variant=verified)](https://m8ven.ai/mcp/umsuitdoy-rmr-eesvjs?s=readme)
 
 GitHub connectors and file uploads only show web AI static snapshots—missing uncommitted edits and code relationships. RMR gives web models read-only code intelligence over your live local repository via MCP:
 - Smart search: Query AST patterns (ast-grep) and text (ripgrep).
