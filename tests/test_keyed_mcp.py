@@ -1,67 +1,73 @@
-"""Test the Desktop session's keyed HTTP endpoint and ngrok policy."""
+"""End-to-end integration tests for the OAuth 2.1 MCP session and live write gate."""
 
 import asyncio
+import base64
+import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import time
 from http.client import HTTPConnection
 from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from fastmcp.exceptions import ToolError
 
 from rmr.app import main
-from rmr.desktop_config import build_mcp_path, generate_url_key
-from rmr.tunnel import LOOPBACK, build_ngrok_policy
+from rmr.core.write_guard import WriteGate
+from rmr.desktop_config import (
+    generate_client_id,
+    generate_client_secret,
+    generate_owner_passcode,
+)
+from rmr.tunnel import LOOPBACK
 
 PUBLIC_DOMAIN = "example.test"
+REDIRECT_URI = "https://vertexaisearch.cloud.google.com/oauth-redirect"
 
 
-def test_ngrok_policy_guards_only_the_exact_keyed_path():
-    path = build_mcp_path(generate_url_key())
-
-    assert build_ngrok_policy(path) == {
-        "on_http_request": [
-            {
-                "expressions": [f"req.url.raw_path != '{path}'"],
-                "actions": [
-                    {
-                        "type": "custom-response",
-                        "config": {"status_code": 404, "body": "Not Found"},
-                    }
-                ],
-            }
-        ]
-    }
-
-
-@pytest.mark.parametrize("path", ["/mcp", "/mcp/", "/mcp/key/extra", "/other/key"])
-def test_ngrok_policy_refuses_noncanonical_paths(path):
-    with pytest.raises(ValueError):
-        build_ngrok_policy(path)
-
-
-@pytest.mark.parametrize("key_kind", ["missing", "invalid"])
-def test_session_rejects_missing_or_invalid_key_without_disclosing_it(
-    key_kind, monkeypatch, capsys
+@pytest.mark.parametrize(
+    "missing_var",
+    [
+        "RMR_OAUTH_CLIENT_ID",
+        "RMR_OAUTH_CLIENT_SECRET",
+        "RMR_OAUTH_OWNER_PASSCODE",
+        "RMR_SESSION_DOMAIN",
+    ],
+)
+def test_session_rejects_missing_oauth_env_without_disclosing_secrets(
+    missing_var, monkeypatch, capsys
 ):
-    invalid_key = f"{generate_url_key()}/invalid"
-    monkeypatch.delenv("RMR_SESSION_URL_KEY", raising=False)
-    if key_kind == "invalid":
-        monkeypatch.setenv("RMR_SESSION_URL_KEY", invalid_key)
+    secret = generate_client_secret()
+    passcode = generate_owner_passcode()
+    env = {
+        "RMR_OAUTH_CLIENT_ID": generate_client_id(),
+        "RMR_OAUTH_CLIENT_SECRET": secret,
+        "RMR_OAUTH_OWNER_PASSCODE": passcode,
+        "RMR_SESSION_DOMAIN": PUBLIC_DOMAIN,
+    }
+    for k, v in env.items():
+        if k == missing_var:
+            monkeypatch.delenv(k, raising=False)
+        else:
+            monkeypatch.setenv(k, v)
 
     with pytest.raises(SystemExit) as exc:
         main(["--session-config", "registry.json"])
 
     assert exc.value.code == 2
     error = capsys.readouterr().err
-    assert "RMR_SESSION_URL_KEY" in error
-    assert invalid_key not in error
-    assert "RMR_SESSION_URL_KEY" not in os.environ
+    assert missing_var in error
+    assert secret not in error
+    assert passcode not in error
+    for k in env:
+        assert k not in os.environ
 
 
 def _wait_for_listener(server: subprocess.Popen, port: int) -> None:
@@ -72,32 +78,141 @@ def _wait_for_listener(server: subprocess.Popen, port: int) -> None:
                 return
         except OSError:
             time.sleep(0.05)
-    pytest.fail("Desktop session did not listen on loopback before the timeout.")
+    pytest.fail("OAuth session did not listen on loopback before the timeout.")
 
 
-def test_keyed_session_initializes_lists_tools_and_does_not_log_key(tmp_path: Path):
+def _complete_oauth_flow(
+    port: int, *, client_id: str, client_secret: str, owner_passcode: str
+) -> str:
+    verifier = "v" * 48
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+    host_headers = {
+        "Host": PUBLIC_DOMAIN,
+        "Origin": f"https://{PUBLIC_DOMAIN}",
+    }
+
+    conn = HTTPConnection(LOOPBACK, port, timeout=5)
+    try:
+        query = urlencode(
+            {
+                "response_type": "code",
+                "client_id": client_id,
+                "redirect_uri": REDIRECT_URI,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "state": "st-123",
+                "scope": "mcp",
+            }
+        )
+        conn.request("GET", f"/authorize?{query}", headers=host_headers)
+        res = conn.getresponse()
+        res.read()
+        assert res.status == 302
+        consent_loc = res.getheader("Location")
+        assert consent_loc is not None and "/oauth/consent?txn=" in consent_loc
+        parsed_consent = urlparse(consent_loc)
+
+        conn.request(
+            "GET",
+            f"{parsed_consent.path}?{parsed_consent.query}",
+            headers=host_headers,
+        )
+        res2 = conn.getresponse()
+        html_body = res2.read().decode("utf-8")
+        assert res2.status == 200
+        txn_match = re.search(r'name="txn"\s+value="([^"]+)"', html_body)
+        csrf_match = re.search(r'name="csrf_token"\s+value="([^"]+)"', html_body)
+        assert txn_match and csrf_match
+
+        form = urlencode(
+            {
+                "txn": txn_match.group(1),
+                "csrf_token": csrf_match.group(1),
+                "passcode": owner_passcode,
+                "action": "approve",
+            }
+        )
+        conn.request(
+            "POST",
+            "/oauth/consent",
+            body=form,
+            headers={
+                **host_headers,
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+        )
+        res3 = conn.getresponse()
+        res3.read()
+        assert res3.status == 303
+        cb_loc = res3.getheader("Location")
+        assert cb_loc is not None and cb_loc.startswith(REDIRECT_URI)
+        cb_params = parse_qs(urlparse(cb_loc).query)
+        code = cb_params["code"][0]
+        assert cb_params["state"][0] == "st-123"
+
+        token_body = urlencode(
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": REDIRECT_URI,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "code_verifier": verifier,
+            }
+        )
+        conn.request(
+            "POST",
+            "/token",
+            body=token_body,
+            headers={
+                **host_headers,
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+        )
+        res4 = conn.getresponse()
+        token_payload = json.loads(res4.read().decode("utf-8"))
+        assert res4.status == 200
+        return token_payload["access_token"]
+    finally:
+        conn.close()
+
+
+def test_oauth_session_e2e_bearer_and_live_write_gate_and_no_secret_logs(tmp_path: Path):
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True, timeout=5)
+    (repo / "demo.py").write_text("VALUE = 1\n", encoding="utf-8")
+
     config = tmp_path / "registry.json"
     config.write_text(
         json.dumps({"projects": {"sample": {"root_path": str(repo)}}}),
         encoding="utf-8",
     )
+    gate_file = tmp_path / "write-gate.json"
+    gate = WriteGate(gate_file, default_enabled=False)
+    gate.set_enabled(False)
+
     with socket.socket() as sock:
         sock.bind((LOOPBACK, 0))
         port = sock.getsockname()[1]
 
-    key = generate_url_key()
-    path = build_mcp_path(key)
+    client_id = generate_client_id()
+    client_secret = generate_client_secret()
+    owner_passcode = generate_owner_passcode()
     output = tmp_path / "server.log"
     env = {
         **os.environ,
-        "RMR_SESSION_URL_KEY": key,
+        "RMR_OAUTH_CLIENT_ID": client_id,
+        "RMR_OAUTH_CLIENT_SECRET": client_secret,
+        "RMR_OAUTH_OWNER_PASSCODE": owner_passcode,
         "RMR_SESSION_DOMAIN": PUBLIC_DOMAIN,
+        "RMR_OAUTH_STATE_FILE": str(tmp_path / "oauth-state.json"),
         "FASTMCP_LOG_LEVEL": "INFO",
     }
-    # Desktop mode uses its own route and loopback bind regardless of legacy flags.
     command = [
         sys.executable,
         "-m",
@@ -106,10 +221,8 @@ def test_keyed_session_initializes_lists_tools_and_does_not_log_key(tmp_path: Pa
         str(config),
         "--port",
         str(port),
-        "--host",
-        "0.0.0.0",
-        "--path",
-        "/legacy",
+        "--write-gate-file",
+        str(gate_file),
     ]
     with (
         output.open("wb") as log,
@@ -119,41 +232,81 @@ def test_keyed_session_initializes_lists_tools_and_does_not_log_key(tmp_path: Pa
     ):
         try:
             _wait_for_listener(server, port)
-            encoded_key = f"%{ord(key[0]):02X}{key[1:]}"
-            for wrong_path in (
-                "/",
-                "/mcp",
-                "/mcp/v1",
-                "/legacy",
-                f"/mcp/{'x' * 32}",
-                f"{path}/",
-                f"/mcp/{encoded_key}",
-            ):
-                conn = HTTPConnection(LOOPBACK, port, timeout=2)
-                try:
-                    conn.request("POST", wrong_path)
-                    response = conn.getresponse()
-                    assert response.status == 404
-                    assert response.getheader("Location") is None
-                    assert key.encode("ascii") not in response.read()
-                finally:
-                    conn.close()
+
+            # Unlisted paths return 404; /mcp without Bearer returns 401
+            conn = HTTPConnection(LOOPBACK, port, timeout=3)
+            try:
+                for wrong_path in ("/", "/mcp/v1", "/mcp/", "/%6dcp", "/legacy"):
+                    conn.request("POST", wrong_path, headers={"Host": PUBLIC_DOMAIN})
+                    resp = conn.getresponse()
+                    resp.read()
+                    assert resp.status == 404
+                conn.request("POST", "/mcp", headers={"Host": PUBLIC_DOMAIN})
+                unauth = conn.getresponse()
+                unauth.read()
+                assert unauth.status == 401
+            finally:
+                conn.close()
+
+            access_token = _complete_oauth_flow(
+                port,
+                client_id=client_id,
+                client_secret=client_secret,
+                owner_passcode=owner_passcode,
+            )
 
             async def verify_mcp():
                 transport = StreamableHttpTransport(
-                    url=f"http://{LOOPBACK}:{port}{path}",
+                    url=f"http://{LOOPBACK}:{port}/mcp",
                     headers={
                         "Host": PUBLIC_DOMAIN,
                         "Origin": f"https://{PUBLIC_DOMAIN}",
+                        "Authorization": f"Bearer {access_token}",
                     },
                 )
                 async with asyncio.timeout(10), Client(transport) as client:
                     tools = await client.list_tools()
-                assert {tool.name for tool in tools} == {
-                    "get_project_overview",
-                    "investigate_codebase",
-                    "inspect_evidence",
-                }
+                    assert {tool.name for tool in tools} == {
+                        "get_project_overview",
+                        "investigate_codebase",
+                        "inspect_evidence",
+                        "apply_edits",
+                    }
+                    # Locked while gate is OFF
+                    with pytest.raises(ToolError, match="OFF"):
+                        await client.call_tool(
+                            "apply_edits",
+                            {
+                                "project_id": "sample",
+                                "edits": [
+                                    {
+                                        "kind": "replace",
+                                        "path": "demo.py",
+                                        "old_text": "VALUE = 1",
+                                        "new_text": "VALUE = 2",
+                                    }
+                                ],
+                            },
+                        )
+
+                    # Hot toggle ON without restarting server
+                    gate.set_enabled(True)
+                    result = await client.call_tool(
+                        "apply_edits",
+                        {
+                            "project_id": "sample",
+                            "edits": [
+                                {
+                                    "kind": "replace",
+                                    "path": "demo.py",
+                                    "old_text": "VALUE = 1",
+                                    "new_text": "VALUE = 2",
+                                }
+                            ],
+                        },
+                    )
+                    assert result.data["applied"][0]["action"] == "modified"
+                    assert (repo / "demo.py").read_text(encoding="utf-8") == "VALUE = 2\n"
 
             asyncio.run(verify_mcp())
         finally:
@@ -166,5 +319,5 @@ def test_keyed_session_initializes_lists_tools_and_does_not_log_key(tmp_path: Pa
                     server.wait(timeout=5)
 
     logs = output.read_text(encoding="utf-8", errors="replace")
-    assert f"http://{LOOPBACK}:{port}" in logs
-    assert key not in logs
+    assert client_secret not in logs
+    assert owner_passcode not in logs

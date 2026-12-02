@@ -1,4 +1,4 @@
-"""Desktop session configuration and URL protection keys (TASK-22)."""
+"""Desktop session configuration, OAuth 2.1 credentials, and write toggle persistence."""
 
 import json
 import os
@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated
+from urllib.parse import urlparse
 
 import yaml
 from pydantic import (
@@ -19,22 +20,28 @@ from pydantic import (
     field_validator,
 )
 
+from rmr.auth.oauth_provider import DEFAULT_ALLOWED_REDIRECT_URIS
+from rmr.tunnel import MCP_PATH
+
 __all__ = [
     "DesktopSettings",
-    "build_mcp_path",
     "build_public_url",
-    "generate_url_key",
+    "generate_client_id",
+    "generate_client_secret",
+    "generate_owner_passcode",
     "load_settings",
     "normalize_domain",
     "save_settings",
     "validate_project_root",
+    "validate_redirect_uri_pattern",
 ]
 
 DOMAIN_REGEX = re.compile(
     r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*"
     r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
 )
-URL_KEY_REGEX = re.compile(r"[A-Za-z0-9_-]+")
+CLIENT_ID_REGEX = re.compile(r"[A-Za-z0-9._-]+")
+SECRET_REGEX = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def normalize_domain(value: str) -> str:
@@ -96,29 +103,66 @@ def validate_project_root(path: Path | str) -> Path:
     return target
 
 
-def generate_url_key() -> str:
-    """Generate a cryptographically secure URL protection key (at least 32 characters)."""
+def generate_client_id() -> str:
+    """Generate a URL-safe OAuth 2.1 client identifier."""
+    return f"rmr-{secrets.token_urlsafe(12)}"
+
+
+def generate_client_secret() -> str:
+    """Generate a cryptographically secure OAuth 2.1 client secret (>=32 chars)."""
     return secrets.token_urlsafe(32)
 
 
-def _validated_key_value(key: SecretStr | str) -> str:
-    raw = key.get_secret_value() if isinstance(key, SecretStr) else key
-    if len(raw) < 32:
+def generate_owner_passcode() -> str:
+    """Generate an owner consent passcode (>=16 URL-safe chars)."""
+    return secrets.token_urlsafe(16)
+
+
+def _validated_client_id(value: str) -> str:
+    cleaned = value.strip()
+    if len(cleaned) < 4 or len(cleaned) > 128:
+        raise ValueError("OAuth client ID must be between 4 and 128 characters.")
+    if not CLIENT_ID_REGEX.fullmatch(cleaned):
         raise ValueError(
-            "URL key must be at least 32 characters long. Use a password generator."
+            "OAuth client ID must use characters [A-Za-z0-9._-]."
         )
-    if not URL_KEY_REGEX.fullmatch(raw):
-        raise ValueError("URL key must use URL-safe characters [A-Za-z0-9_-].")
+    return cleaned
+
+
+def _validated_secret_value(
+    secret: SecretStr | str, *, label: str, min_len: int
+) -> str:
+    raw = secret.get_secret_value() if isinstance(secret, SecretStr) else secret
+    if len(raw) < min_len:
+        raise ValueError(f"{label} must be at least {min_len} characters long.")
+    if not SECRET_REGEX.fullmatch(raw):
+        raise ValueError(
+            f"{label} must use URL-safe characters [A-Za-z0-9_-]."
+        )
     return raw
 
 
-def build_mcp_path(key: SecretStr | str) -> str:
-    """Build the single keyed MCP path segment for URLs and route protection."""
-    return f"/mcp/{_validated_key_value(key)}"
+def validate_redirect_uri_pattern(pattern: str) -> str:
+    """Validate an allowed OAuth redirect URI (or wildcard pattern)."""
+    cleaned = pattern.strip()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        raise ValueError("Redirect URI pattern must not be empty or contain whitespace.")
+    parsed = urlparse(cleaned)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme == "https":
+        if not host:
+            raise ValueError(f"HTTPS redirect URI must include a host: {cleaned!r}")
+        return cleaned
+    if scheme == "http" and host in {"localhost", "127.0.0.1"}:
+        return cleaned
+    raise ValueError(
+        f"Redirect URI must use https:// (or http://localhost / http://127.0.0.1): {cleaned!r}"
+    )
 
 
 class DesktopSettings(BaseModel):
-    """Desktop session configuration independent of the system registry."""
+    """Desktop/Web session configuration with OAuth 2.1 credentials and write toggle."""
 
     model_config = ConfigDict(hide_input_in_errors=True)
 
@@ -127,8 +171,29 @@ class DesktopSettings(BaseModel):
     port: int = Field(
         default=8000, strict=True, ge=1, le=65535, description="Local port (1-65535)"
     )
-    url_key: SecretStr = Field(
-        strict=True, description="Secure URL protection key (at least 32 characters)"
+    oauth_client_id: str = Field(
+        default_factory=generate_client_id,
+        strict=True,
+        description="Pre-registered OAuth 2.1 client identifier",
+    )
+    oauth_client_secret: SecretStr = Field(
+        default_factory=lambda: SecretStr(generate_client_secret()),
+        strict=True,
+        description="OAuth 2.1 client secret (at least 32 characters)",
+    )
+    owner_passcode: SecretStr = Field(
+        default_factory=lambda: SecretStr(generate_owner_passcode()),
+        strict=True,
+        description="Owner consent passcode for /oauth/consent (at least 12 characters)",
+    )
+    allowed_redirect_uris: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_ALLOWED_REDIRECT_URIS),
+        description="Allowed OAuth redirect URI patterns",
+    )
+    allow_write: bool = Field(
+        default=False,
+        strict=True,
+        description="Persistent write-mode toggle (defaults OFF; preserved once enabled)",
     )
 
     @field_validator("port", mode="before")
@@ -138,27 +203,56 @@ class DesktopSettings(BaseModel):
             return int(value)
         return value
 
-    @field_validator("url_key")
+    @field_validator("oauth_client_id")
     @classmethod
-    def _validate_url_key(cls, value: SecretStr) -> SecretStr:
-        _validated_key_value(value)
+    def _validate_client_id(cls, value: str) -> str:
+        return _validated_client_id(value)
+
+    @field_validator("oauth_client_secret")
+    @classmethod
+    def _validate_client_secret(cls, value: SecretStr) -> SecretStr:
+        _validated_secret_value(value, label="OAuth client secret", min_len=32)
         return value
+
+    @field_validator("owner_passcode")
+    @classmethod
+    def _validate_owner_passcode(cls, value: SecretStr) -> SecretStr:
+        _validated_secret_value(value, label="Owner passcode", min_len=12)
+        return value
+
+    @field_validator("allowed_redirect_uris")
+    @classmethod
+    def _validate_redirect_uris(cls, value: list[str]) -> list[str]:
+        if not value:
+            raise ValueError("allowed_redirect_uris must not be empty.")
+        deduped: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                raise TypeError("Redirect URI patterns must be strings.")
+            validated = validate_redirect_uri_pattern(item)
+            if validated not in deduped:
+                deduped.append(validated)
+        return deduped
 
 
 def build_public_url(settings: DesktopSettings) -> str:
-    """Build the full HTTPS MCP URL for sharing or copying."""
-    return f"https://{settings.domain}{build_mcp_path(settings.url_key)}"
+    """Build the clean HTTPS MCP endpoint URL (no secret in URL path)."""
+    return f"https://{settings.domain}{MCP_PATH}"
 
 
 def save_settings(path: Path, settings: DesktopSettings) -> None:
-    """Atomically write desktop settings to disk to prevent corrupting the key on failure."""
+    """Atomically write session settings to disk without corrupting existing files."""
     target = Path(path).resolve()
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     payload = {
         "project_root": str(settings.project_root),
         "domain": settings.domain,
         "port": settings.port,
-        "url_key": settings.url_key.get_secret_value(),
+        "oauth_client_id": settings.oauth_client_id,
+        "oauth_client_secret": settings.oauth_client_secret.get_secret_value(),
+        "owner_passcode": settings.owner_passcode.get_secret_value(),
+        "allowed_redirect_uris": list(settings.allowed_redirect_uris),
+        "allow_write": settings.allow_write,
     }
     temp_path = None
     try:
@@ -166,6 +260,8 @@ def save_settings(path: Path, settings: DesktopSettings) -> None:
             mode="w", encoding="utf-8", dir=target.parent, suffix=".tmp", delete=False
         ) as f:
             temp_path = Path(f.name)
+            if os.name != "nt":
+                os.chmod(temp_path, 0o600)
             json.dump(payload, f, indent=2, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
@@ -177,7 +273,7 @@ def save_settings(path: Path, settings: DesktopSettings) -> None:
 
 
 def load_settings(path: Path) -> DesktopSettings | None:
-    """Load desktop settings from file. Returns None if missing or invalid."""
+    """Load session settings from file. Returns None if missing or invalid."""
     try:
         target = Path(path)
         if not target.is_file():
@@ -187,6 +283,8 @@ def load_settings(path: Path) -> DesktopSettings | None:
             data = json.loads(raw)
         except json.JSONDecodeError:
             data = yaml.safe_load(raw)
+        if not isinstance(data, dict):
+            return None
         return DesktopSettings.model_validate(data)
     except (OSError, ValueError, RecursionError, yaml.YAMLError):
         return None

@@ -198,5 +198,29 @@ class TestApp(unittest.TestCase):
             main(["--transport", "stdio"])
 
 
+    @patch("rmr.app.create_app")
+    def test_main_passes_allow_write(self, mock_create_app):
+        mock_app = MagicMock()
+        mock_create_app.return_value = mock_app
+
+        main(["--transport", "stdio", "--allow-write"])
+
+        mock_create_app.assert_called_once_with(allow_write=True)
+        mock_app.run.assert_called_once_with(transport="stdio")
+
+    def test_create_app_allow_write_registers_apply_edits(self):
+        app = create_app(allow_write=True)
+
+        async def _verify():
+            tools = await app.list_tools()
+            tool_names = {t.name for t in tools}
+            self.assertIn("apply_edits", tool_names)
+            edit_tool = next(t for t in tools if t.name == "apply_edits")
+            self.assertIs(edit_tool.annotations.read_only_hint, False)
+            self.assertIs(edit_tool.annotations.destructive_hint, True)
+
+        asyncio.run(_verify())
+
+
 if __name__ == "__main__":
     unittest.main()

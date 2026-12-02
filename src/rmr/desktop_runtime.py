@@ -1,4 +1,4 @@
-"""Run one repository-scoped MCP server and its ngrok tunnel."""
+"""Run one repository-scoped OAuth 2.1 MCP server and its ngrok tunnel."""
 
 import json
 import os
@@ -15,12 +15,14 @@ from rmr._desktop_processes import (
     NGROK_AUTH_ERRORS,
     NgrokLog,
     is_running,
-    mcp_ready,
+    oauth_mcp_ready,
     port_available,
     spawn,
     stop_process,
 )
-from rmr.desktop_config import DesktopSettings, build_mcp_path
+from rmr.auth.oauth_provider import clear_oauth_state
+from rmr.core.write_guard import WriteGate
+from rmr.desktop_config import DesktopSettings
 from rmr.schemas import ProjectConfig
 from rmr.tunnel import LOOPBACK, build_ngrok_policy
 
@@ -57,13 +59,14 @@ class _Session:
     finished: Event = field(default_factory=Event)
     ngrok_log: NgrokLog = field(default_factory=NgrokLog)
     directory: Path | None = None
+    write_gate: WriteGate | None = None
     server: subprocess.Popen[bytes] | None = None
     tunnel: subprocess.Popen[bytes] | None = None
     log_reader: Thread | None = None
 
 
 class SessionController:
-    """Own child processes and their private registry and policy for a single session."""
+    """Own child processes, OAuth state, live write gate, and ngrok policy for a session."""
 
     def __init__(
         self, *, data_dir: Path | None = None, startup_timeout: float = 20.0
@@ -74,18 +77,48 @@ class SessionController:
         self._active: _Session | None = None
         self._status = SessionStatus()
 
+    @property
+    def oauth_state_path(self) -> Path:
+        return self._data_dir / "oauth-state.json"
+
+    @property
+    def oauth_log_path(self) -> Path:
+        return self._data_dir / "oauth.log"
+
+    def clear_auth_state(self) -> None:
+        """Revoke all persisted OAuth tokens and dynamic clients."""
+        clear_oauth_state(self.oauth_state_path)
+
     def status(self) -> SessionStatus:
         with self._lock:
             return self._status
 
-    def start(self, settings: DesktopSettings, *, wait: bool = True) -> None:
+    def set_write_enabled(self, enabled: bool) -> None:
+        """Hot-toggle write access for the active session without restarting."""
+        with self._lock:
+            run = self._active
+            gate = run.write_gate if run is not None else None
+        if gate is not None:
+            gate.set_enabled(enabled)
+
+    def start(
+        self,
+        settings: DesktopSettings,
+        *,
+        wait: bool = True,
+        hot_toggle: bool = True,
+    ) -> None:
         with self._lock:
             if self._active is not None:
                 return
             run = _Session()
             self._active = run
             self._status = SessionStatus(server="starting")
-            Thread(target=self._run_session, args=(run, settings), daemon=True).start()
+            Thread(
+                target=self._run_session,
+                args=(run, settings, hot_toggle),
+                daemon=True,
+            ).start()
         if wait:
             run.ready.wait()
 
@@ -113,8 +146,8 @@ class SessionController:
             return True
 
     def _prepare(
-        self, run: _Session, settings: DesktopSettings, mcp_path: str
-    ) -> tuple[Path, Path]:
+        self, run: _Session, settings: DesktopSettings, *, hot_toggle: bool
+    ) -> tuple[Path, Path, Path | None]:
         try:
             self._data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             run.directory = Path(mkdtemp(prefix="session-", dir=self._data_dir))
@@ -128,19 +161,28 @@ class SessionController:
             policy = run.directory / "policy.json"
             projects = {project.project_id: project.model_dump(exclude={"project_id"})}
             registry.write_text(json.dumps({"projects": projects}), encoding="utf-8")
-            policy.write_text(
-                json.dumps(build_ngrok_policy(mcp_path)), encoding="utf-8"
-            )
-            return registry, policy
+            policy.write_text(json.dumps(build_ngrok_policy()), encoding="utf-8")
+
+            gate_path: Path | None = None
+            if hot_toggle or settings.allow_write:
+                gate_path = run.directory / "write-gate.json"
+                gate = WriteGate(gate_path, default_enabled=settings.allow_write)
+                gate.set_enabled(settings.allow_write)
+                with self._lock:
+                    run.write_gate = gate
+
+            return registry, policy, gate_path
         except (OSError, ValueError):
             raise _SessionError(
                 "Could not prepare the private RMR session files."
             ) from None
 
-    def _run_session(self, run: _Session, settings: DesktopSettings) -> None:
+    def _run_session(
+        self, run: _Session, settings: DesktopSettings, hot_toggle: bool
+    ) -> None:
         error = None
         try:
-            self._launch(run, settings)
+            self._launch(run, settings, hot_toggle=hot_toggle)
             if self._publish(run, SessionStatus("online", "online")):
                 run.ready.set()
                 while not run.cancel.wait(_POLL_SECONDS):
@@ -155,12 +197,14 @@ class SessionController:
         except _SessionError as exc:
             if not run.cancel.is_set():
                 error = str(exc)
-        except Exception:  # noqa: BLE001 - Never log an unexpected worker exception containing the URL.
+        except Exception:  # noqa: BLE001 - Never log an unexpected worker exception containing secrets.
             error = "RMR could not start the session."
         finally:
             self._finish(run, error)
 
-    def _launch(self, run: _Session, settings: DesktopSettings) -> None:
+    def _launch(
+        self, run: _Session, settings: DesktopSettings, *, hot_toggle: bool
+    ) -> None:
         if run.cancel.is_set():
             return
         ngrok = shutil.which("ngrok")
@@ -171,30 +215,45 @@ class SessionController:
         if not port_available(settings.port):
             raise _SessionError(f"Local port {settings.port} is in use or unavailable.")
 
-        mcp_path = build_mcp_path(settings.url_key)
-        registry, policy = self._prepare(run, settings, mcp_path)
+        registry, policy, gate_path = self._prepare(
+            run, settings, hot_toggle=hot_toggle
+        )
         if run.cancel.is_set():
             return
+
+        server_cmd = [
+            sys.executable,
+            "-m",
+            "rmr.app",
+            "--session-config",
+            str(registry),
+            "--port",
+            str(settings.port),
+        ]
+        if gate_path is not None:
+            server_cmd.extend(["--write-gate-file", str(gate_path)])
+        if settings.allow_write:
+            server_cmd.append("--allow-write")
+
         try:
             run.server = spawn(
-                [
-                    sys.executable,
-                    "-m",
-                    "rmr.app",
-                    "--session-config",
-                    str(registry),
-                    "--port",
-                    str(settings.port),
-                ],
+                server_cmd,
                 env={
                     **os.environ,
-                    "RMR_SESSION_URL_KEY": settings.url_key.get_secret_value(),
                     "RMR_SESSION_DOMAIN": settings.domain,
+                    "RMR_OAUTH_CLIENT_ID": settings.oauth_client_id,
+                    "RMR_OAUTH_CLIENT_SECRET": settings.oauth_client_secret.get_secret_value(),
+                    "RMR_OAUTH_OWNER_PASSCODE": settings.owner_passcode.get_secret_value(),
+                    "RMR_OAUTH_REDIRECT_URIS": json.dumps(
+                        list(settings.allowed_redirect_uris)
+                    ),
+                    "RMR_OAUTH_STATE_FILE": str(self.oauth_state_path),
+                    "RMR_OAUTH_LOG_FILE": str(self.oauth_log_path),
                 },
             )
         except OSError:
             raise _SessionError("Could not launch the local RMR server.") from None
-        if not self._wait_server(run, settings.port, mcp_path):
+        if not self._wait_server(run, settings.port):
             return
         if not self._publish(run, SessionStatus("online", "starting")):
             return
@@ -231,7 +290,7 @@ class SessionController:
         run.log_reader.start()
         self._wait_tunnel(run)
 
-    def _wait_server(self, run: _Session, port: int, path: str) -> bool:
+    def _wait_server(self, run: _Session, port: int) -> bool:
         deadline = monotonic() + self._startup_timeout
         while not run.cancel.is_set():
             if not is_running(run.server):
@@ -243,9 +302,9 @@ class SessionController:
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise _SessionError(
-                    "RMR did not respond to MCP initialization in time."
+                    "RMR did not respond to OAuth/MCP readiness checks in time."
                 )
-            if mcp_ready(port, path, min(0.4, remaining)) and is_running(run.server):
+            if oauth_mcp_ready(port, min(0.4, remaining)) and is_running(run.server):
                 return True
             run.cancel.wait(min(_POLL_SECONDS, remaining))
         return False

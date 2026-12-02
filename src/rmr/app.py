@@ -1,34 +1,51 @@
-"""RMR FastMCP Server Entrypoint and Application Skeleton (TASK-05, TASK-21)."""
+"""RMR FastMCP Server Entrypoint and Application Wiring."""
 
 import argparse
 import asyncio
+import json
+import logging
 import os
 from collections.abc import Sequence
 from pathlib import Path
 
 from fastmcp import FastMCP
+from fastmcp.server.auth import AuthProvider
 
+from rmr.auth.oauth_provider import DEFAULT_ALLOWED_REDIRECT_URIS, RmrOAuthProvider
 from rmr.core.registry import load_projects_config
-from rmr.desktop_config import build_mcp_path, normalize_domain, validate_project_root
-from rmr.tools import register_analysis_tools
-from rmr.tunnel import run_keyed_session
+from rmr.core.write_guard import WriteGate
+from rmr.desktop_config import (
+    normalize_domain,
+    validate_project_root,
+    validate_redirect_uri_pattern,
+)
+from rmr.tools import register_analysis_tools, register_edit_tool
+from rmr.tunnel import run_oauth_session
 
-ANALYSIS_WORKFLOW = """Workflow Guidelines for AI Agents:
-1. Tier 1 (Orientation): Call get_project_overview first to view the project file tree, entry docs, and ADR list.
-2. Tier 2 (Investigation): Use investigate_codebase with 'outline', 'symbol', 'grep', or 'ast' to locate code structures, and 'callers' or 'callees' for direct call relationships, or 'impact' for affected dependents with depth 1–5 (default 2) in a CodeGraph-indexed repository.
-3. Tier 3 (Evidence): Call inspect_evidence with specific targets to retrieve accurate line ranges with content_sha256 or git diffs.
-"""
-SERVER_INSTRUCTIONS = f"""RMR provides read-only code analysis for registered repositories.
-{ANALYSIS_WORKFLOW}"""
-SESSION_INSTRUCTIONS = f"""RMR provides read-only code analysis for one selected repository.
-{ANALYSIS_WORKFLOW}"""
+ANALYSIS_WORKFLOW = (
+    "Workflow:\n"
+    "1. Tier 1 (Orientation): Call get_project_overview for files, entry docs, and ADRs.\n"
+    "2. Tier 2 (Investigation): Use investigate_codebase to locate symbols, matches, and call/impact graphs.\n"
+    "3. Tier 3 (Evidence): Call inspect_evidence to read exact lines, symbols, or git diffs.\n"
+)
+WRITE_WORKFLOW = (
+    "4. Tier 4 (Write): Inspect targets first, batch changes into apply_edits "
+    "(optional expected_worktree_fingerprint), and verify diff/tree_state.\n"
+)
+SERVER_INSTRUCTIONS = f"RMR read-only code analysis for registered repositories.\n{ANALYSIS_WORKFLOW}"
+SERVER_WRITE_INSTRUCTIONS = f"RMR code analysis and guarded editing for registered repositories.\n{ANALYSIS_WORKFLOW}{WRITE_WORKFLOW}"
+SESSION_INSTRUCTIONS = f"RMR read-only code analysis for one repository.\n{ANALYSIS_WORKFLOW}"
+SESSION_WRITE_INSTRUCTIONS = f"RMR code analysis and guarded editing for one repository.\n{ANALYSIS_WORKFLOW}{WRITE_WORKFLOW}"
 
 
-def create_app() -> FastMCP:
-    """Create the local MCP app with the analysis tools and a health check."""
+def create_app(
+    *, allow_write: bool = False, write_gate: WriteGate | None = None
+) -> FastMCP:
+    """Create the local MCP app with analysis tools, health check, and optional write tool."""
+    has_write = allow_write or write_gate is not None
     mcp = FastMCP(
         name="rmr",
-        instructions=SERVER_INSTRUCTIONS,
+        instructions=SERVER_WRITE_INSTRUCTIONS if has_write else SERVER_INSTRUCTIONS,
     )
 
     @mcp.tool(
@@ -44,12 +61,21 @@ def create_app() -> FastMCP:
         return {"status": "ok", "system": "RMR Read-Only MCP"}
 
     register_analysis_tools(mcp)
+    if has_write:
+        gate = write_gate if write_gate is not None else WriteGate(default_enabled=True)
+        register_edit_tool(mcp, write_gate=gate)
 
     return mcp
 
 
-def create_session_app(config_path: Path) -> FastMCP:
-    """Create a read-only MCP app with the repository selected at startup."""
+def create_session_app(
+    config_path: Path,
+    *,
+    auth: AuthProvider | None = None,
+    allow_write: bool = False,
+    write_gate: WriteGate | None = None,
+) -> FastMCP:
+    """Create a repository-scoped MCP app (read-only by default, optional guarded write)."""
     projects = load_projects_config(config_path)
     if len(projects) != 1:
         raise ValueError("A desktop session registry must contain exactly one project.")
@@ -64,8 +90,23 @@ def create_session_app(config_path: Path) -> FastMCP:
         update={"root_path": str(validate_project_root(root))}
     )
 
-    mcp = FastMCP(name="rmr", instructions=SESSION_INSTRUCTIONS)
+    has_write = allow_write or write_gate is not None
+    base_instructions = SESSION_WRITE_INSTRUCTIONS if has_write else SESSION_INSTRUCTIONS
+    session_instructions = (
+        f"Active project_id: '{project_id}' (pass directly; skip project listing).\n"
+        f"{base_instructions}"
+    )
+    mcp = FastMCP(
+        name="rmr",
+        instructions=session_instructions,
+        auth=auth,
+    )
     register_analysis_tools(mcp, config_path=config_path, projects=projects)
+    if has_write:
+        gate = write_gate if write_gate is not None else WriteGate(default_enabled=True)
+        register_edit_tool(
+            mcp, config_path=config_path, projects=projects, write_gate=gate
+        )
     return mcp
 
 
@@ -73,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI argument parser for RMR MCP server."""
     parser = argparse.ArgumentParser(
         prog="rmr",
-        description="RMR Read-Only MCP Server",
+        description="RMR Code Intelligence MCP Server",
     )
     default_transport = os.environ.get("RMR_TRANSPORT", "stdio").lower()
     default_host = os.environ.get("RMR_HOST", "127.0.0.1")
@@ -109,32 +150,98 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--session-config",
         type=Path,
-        help="Run a loopback-only Desktop session using this one-project registry",
+        help="Run a loopback-only OAuth 2.1 session using this one-project registry",
+    )
+    parser.add_argument(
+        "--allow-write",
+        action="store_true",
+        help="Enable guarded apply_edits tool (default: read-only)",
+    )
+    parser.add_argument(
+        "--write-gate-file",
+        type=Path,
+        help="Optional live JSON gate file controlling hot-toggle write access",
     )
     return parser
 
 
-def _run_session(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    key = os.environ.pop("RMR_SESSION_URL_KEY", None)
-    if key is None:
-        parser.error("Desktop sessions require RMR_SESSION_URL_KEY.")
-    if not 1 <= args.port <= 65535:
-        parser.error("Desktop sessions require a port between 1 and 65535.")
-    try:
-        mcp_path = build_mcp_path(key)
-    except ValueError:
-        parser.error("RMR_SESSION_URL_KEY is invalid.")
+def _parse_redirect_uris_env(raw: str | None) -> list[str]:
+    if raw is None:
+        return list(DEFAULT_ALLOWED_REDIRECT_URIS)
+    data = json.loads(raw)
+    if not isinstance(data, list) or not data or not all(isinstance(u, str) for u in data):
+        raise ValueError("RMR_OAUTH_REDIRECT_URIS must be a non-empty JSON string list.")
+    return [validate_redirect_uri_pattern(uri) for uri in data]
 
-    domain = os.environ.get("RMR_SESSION_DOMAIN")
+
+def _run_session(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    client_id = os.environ.pop("RMR_OAUTH_CLIENT_ID", None)
+    client_secret = os.environ.pop("RMR_OAUTH_CLIENT_SECRET", None)
+    owner_passcode = os.environ.pop("RMR_OAUTH_OWNER_PASSCODE", None)
+    domain = os.environ.pop("RMR_SESSION_DOMAIN", None)
+    raw_redirects = os.environ.pop("RMR_OAUTH_REDIRECT_URIS", None)
+    state_file_raw = os.environ.pop("RMR_OAUTH_STATE_FILE", None)
+    log_file_raw = os.environ.pop("RMR_OAUTH_LOG_FILE", None)
+
+    if log_file_raw:
+        try:
+            log_path = Path(log_file_raw)
+            log_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            oauth_logger = logging.getLogger("rmr.oauth")
+            oauth_logger.setLevel(logging.INFO)
+            handler = logging.FileHandler(log_path, encoding="utf-8")
+            handler.setFormatter(
+                logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+            )
+            oauth_logger.addHandler(handler)
+        except OSError:
+            pass
+
+    if not client_id:
+        parser.error("OAuth sessions require RMR_OAUTH_CLIENT_ID.")
+    if not client_secret or len(client_secret) < 32:
+        parser.error("OAuth sessions require a valid RMR_OAUTH_CLIENT_SECRET.")
+    if not owner_passcode or len(owner_passcode) < 12:
+        parser.error("OAuth sessions require a valid RMR_OAUTH_OWNER_PASSCODE.")
+    if not domain:
+        parser.error("OAuth sessions require RMR_SESSION_DOMAIN.")
+    if not 1 <= args.port <= 65535:
+        parser.error("OAuth sessions require a port between 1 and 65535.")
+
     try:
-        public_domain = normalize_domain(domain) if domain is not None else None
+        public_domain = normalize_domain(domain)
     except ValueError:
         parser.error("RMR_SESSION_DOMAIN is invalid.")
 
-    run_keyed_session(
-        create_session_app(args.session_config),
+    try:
+        allowed_redirect_uris = _parse_redirect_uris_env(raw_redirects)
+    except (ValueError, json.JSONDecodeError):
+        parser.error("RMR_OAUTH_REDIRECT_URIS is invalid.")
+
+    state_file = Path(state_file_raw) if state_file_raw else None
+    provider = RmrOAuthProvider(
+        base_url=f"https://{public_domain}",
+        client_id=client_id,
+        client_secret=client_secret,
+        owner_passcode=owner_passcode,
+        allowed_redirect_uris=allowed_redirect_uris,
+        state_file=state_file,
+    )
+
+    write_gate: WriteGate | None = None
+    if args.write_gate_file is not None:
+        write_gate = WriteGate(args.write_gate_file, default_enabled=args.allow_write)
+    elif args.allow_write:
+        write_gate = WriteGate(default_enabled=True)
+
+    run_oauth_session(
+        create_session_app(
+            args.session_config,
+            auth=provider,
+            allow_write=args.allow_write,
+            write_gate=write_gate,
+        ),
         port=args.port,
-        mcp_path=mcp_path,
         public_domain=public_domain,
     )
 
@@ -148,7 +255,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.session_config is not None:
             _run_session(args, parser)
         else:
-            app = create_app()
+            if args.write_gate_file is not None:
+                app = create_app(
+                    allow_write=args.allow_write,
+                    write_gate=WriteGate(
+                        args.write_gate_file, default_enabled=args.allow_write
+                    ),
+                )
+            elif args.allow_write:
+                app = create_app(allow_write=True)
+            else:
+                app = create_app()
+
             if args.transport == "stdio":
                 app.run(transport="stdio")
             else:
