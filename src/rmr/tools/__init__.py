@@ -6,6 +6,10 @@ from pathlib import Path
 from fastmcp import FastMCP
 
 from rmr.schemas import ProjectConfig
+from rmr.tools.edit_tool import (
+    apply_edits,
+    register_edit_tool,
+)
 from rmr.tools.evidence_tool import (
     inspect_evidence,
     register_evidence_tool,
@@ -20,10 +24,12 @@ from rmr.tools.overview_tool import (
 )
 
 __all__ = [
+    "apply_edits",
     "get_project_overview",
     "inspect_evidence",
     "investigate_codebase",
     "register_analysis_tools",
+    "register_edit_tool",
     "register_evidence_tool",
     "register_investigate_tool",
     "register_overview_tool",

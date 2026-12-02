@@ -2,12 +2,17 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 __all__ = [
+    "AppliedFileResult",
+    "ApplyEditsInput",
+    "ApplyEditsOutput",
+    "EditKind",
     "EvidenceItem",
     "EvidenceKind",
     "EvidenceTarget",
+    "FileEdit",
     "InspectEvidenceOutput",
     "InvestigateInput",
     "InvestigationMode",
@@ -104,3 +109,58 @@ class InspectEvidenceOutput(BaseModel):
     project_id: str
     tree_state: TreeState
     evidence_items: list[EvidenceItem]
+
+
+# --- Tool 4: apply_edits ---
+EditKind = Literal["replace", "create"]
+
+
+class FileEdit(BaseModel):
+    """Single file edit operation (exact unique replace or new file creation)."""
+
+    kind: EditKind
+    path: str = Field(description="Relative POSIX path to a file within the project")
+    old_text: str | None = Field(
+        default=None,
+        description="Exact text snippet to replace (must match uniquely when kind='replace')",
+    )
+    new_text: str = Field(
+        description="Replacement text or full content for a newly created file"
+    )
+
+    @model_validator(mode="after")
+    def _validate_old_text_for_kind(self) -> "FileEdit":
+        if self.kind == "replace" and not self.old_text:
+            raise ValueError("old_text must be a non-empty string when kind='replace'")
+        if self.kind == "create" and self.old_text is not None:
+            raise ValueError("old_text must be None when kind='create'")
+        return self
+
+
+class ApplyEditsInput(BaseModel):
+    """Parameters for atomic multi-file patch application."""
+
+    project_id: str
+    edits: list[FileEdit] = Field(min_length=1, max_length=15)
+    expected_worktree_fingerprint: str | None = Field(
+        default=None,
+        description="Optional 12-char worktree_fingerprint from TreeState to guard against concurrent edits",
+    )
+
+
+class AppliedFileResult(BaseModel):
+    """Summary of edits applied to a single file."""
+
+    path: str
+    action: Literal["modified", "created"]
+    replacements: int
+
+
+class ApplyEditsOutput(BaseModel):
+    """Result from apply_edits including unified diff and updated worktree state."""
+
+    project_id: str
+    tree_state: TreeState
+    applied: list[AppliedFileResult]
+    diff: str
+    diff_truncated: bool = False
