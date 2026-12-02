@@ -1,4 +1,4 @@
-"""Verification tests for RMR scaffold and configuration (TASK-01)."""
+"""Verification tests for LiveRepoMCP scaffold and configuration (TASK-01)."""
 
 import tomllib
 import unittest
@@ -23,8 +23,29 @@ class TestScaffold(unittest.TestCase):
 
         # Project metadata
         project = data.get("project", {})
-        self.assertEqual(project.get("name"), "rmr")
+        self.assertEqual(project.get("name"), "live-repo-mcp")
+        self.assertEqual(project.get("version"), "2.2.0")
+        description = project.get("description", "")
+        self.assertTrue(description)
+        self.assertFalse(description.startswith("Read-Only"))
+        self.assertEqual(project.get("license"), "MIT")
+        self.assertIn("LICENSE", project.get("license-files", []))
+        self.assertTrue((self.repo_root / "LICENSE").is_file())
         self.assertEqual(project.get("requires-python"), ">=3.11")
+
+        # PyPI metadata
+        keywords = project.get("keywords", [])
+        self.assertIn("mcp", keywords)
+        self.assertIn("model-context-protocol", keywords)
+        classifiers = project.get("classifiers", [])
+        self.assertIn("Programming Language :: Python :: 3.11", classifiers)
+        self.assertFalse(
+            any(c.startswith("License ::") for c in classifiers),
+            "PEP 639 license expression should not duplicate deprecated License :: classifiers",
+        )
+        urls = project.get("urls", {})
+        for url_key in ("Homepage", "Repository", "Issues"):
+            self.assertIn("live-repo-mcp", urls.get(url_key, ""))
 
         # Core dependencies
         deps = project.get("dependencies", [])
@@ -39,9 +60,26 @@ class TestScaffold(unittest.TestCase):
         self.assertIn("pytest", dev_names)
         self.assertIn("ruff", dev_names)
 
-        # CLI script
+        # CLI scripts
         scripts = project.get("scripts", {})
-        self.assertEqual(scripts.get("rmr-server"), "rmr.app:main")
+        self.assertEqual(scripts.get("live-repo-mcp"), "live_repo_mcp.cli:main")
+        self.assertEqual(scripts.get("live-repo"), "live_repo_mcp.cli:main")
+        self.assertEqual(scripts.get("live-repo-web"), "live_repo_mcp.web_cli:main")
+        self.assertEqual(scripts.get("live-repo-desktop"), "live_repo_mcp.desktop_ui:main")
+        self.assertEqual(scripts.get("live-repo-server"), "live_repo_mcp.app:main")
+
+        # Wheel packaging includes src/live_repo_mcp and bridge asset
+        wheel_cfg = (
+            data.get("tool", {})
+            .get("hatch", {})
+            .get("build", {})
+            .get("targets", {})
+            .get("wheel", {})
+        )
+        self.assertIn("src/live_repo_mcp", wheel_cfg.get("packages", []))
+        self.assertTrue(
+            (self.repo_root / "src" / "live_repo_mcp" / "inspectors" / "codegraph_bridge.cjs").is_file()
+        )
 
     def test_projects_yaml_configuration(self):
         config_path = self.repo_root / "config" / "projects.example.yaml"
@@ -51,18 +89,20 @@ class TestScaffold(unittest.TestCase):
             cfg = yaml.safe_load(f)
 
         self.assertIn("projects", cfg)
-        self.assertIn("rmr", cfg["projects"])
-        rmr_cfg = cfg["projects"]["rmr"]
-        self.assertEqual(rmr_cfg.get("root_path"), ".")
-        self.assertEqual(rmr_cfg.get("language"), "python")
-        self.assertIn("README.md", rmr_cfg.get("entry_docs", []))
+        self.assertIn("live-repo-mcp", cfg["projects"])
+        repo_cfg = cfg["projects"]["live-repo-mcp"]
+        self.assertEqual(repo_cfg.get("root_path"), ".")
+        self.assertEqual(repo_cfg.get("language"), "python")
+        self.assertIn("README.md", repo_cfg.get("entry_docs", []))
 
     def test_directory_scaffold_and_inits(self):
         expected_inits = [
-            "src/rmr/__init__.py",
-            "src/rmr/core/__init__.py",
-            "src/rmr/inspectors/__init__.py",
-            "src/rmr/tools/__init__.py",
+            "src/live_repo_mcp/__init__.py",
+            "src/live_repo_mcp/auth/__init__.py",
+            "src/live_repo_mcp/core/__init__.py",
+            "src/live_repo_mcp/inspectors/__init__.py",
+            "src/live_repo_mcp/tools/__init__.py",
+            "src/live_repo_mcp/writers/__init__.py",
             "tests/__init__.py",
         ]
         for rel_path in expected_inits:

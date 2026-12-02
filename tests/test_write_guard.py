@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from rmr.core.write_guard import (
+from live_repo_mcp.core.write_guard import (
     MAX_BATCH_BYTES,
     MAX_EDITS_PER_BATCH,
     MAX_FILE_BYTES,
@@ -234,7 +234,7 @@ def test_write_gate_file_mode_fail_closed_and_atomic(tmp_path: Path) -> None:
     gate.set_enabled(True)
     original = gate_file.read_bytes()
     with (
-        patch("rmr.core.write_guard.os.replace", side_effect=OSError("disk error")),
+        patch("live_repo_mcp.core.write_guard.os.replace", side_effect=OSError("disk error")),
         pytest.raises(OSError),
     ):
         gate.set_enabled(False)

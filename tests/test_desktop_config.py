@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from pydantic import SecretStr, ValidationError
 
-from rmr.auth.oauth_provider import DEFAULT_ALLOWED_REDIRECT_URIS
-from rmr.desktop_config import (
+from live_repo_mcp.auth.oauth_provider import DEFAULT_ALLOWED_REDIRECT_URIS
+from live_repo_mcp.desktop_config import (
     DesktopSettings,
     build_public_url,
     generate_client_id,
@@ -96,7 +96,7 @@ class TestDesktopConfig(unittest.TestCase):
         cid1, cid2 = generate_client_id(), generate_client_id()
         sec1, sec2 = generate_client_secret(), generate_client_secret()
         pin1, pin2 = generate_owner_passcode(), generate_owner_passcode()
-        self.assertTrue(cid1.startswith("rmr-"))
+        self.assertTrue(cid1.startswith("live-repo-"))
         self.assertNotEqual(cid1, cid2)
         self.assertGreaterEqual(len(sec1), 32)
         self.assertNotEqual(sec1, sec2)
@@ -160,7 +160,7 @@ class TestDesktopConfig(unittest.TestCase):
             project_root=self.repo_root,
             domain="https://clean-swift-mule.ngrok-free.app",
             port=9000,
-            oauth_client_id="rmr-custom-client",
+            oauth_client_id="live-repo-custom-client",
             oauth_client_secret=SecretStr("s" * 40),
             owner_passcode=SecretStr("p" * 20),
             allow_write=True,
@@ -175,7 +175,7 @@ class TestDesktopConfig(unittest.TestCase):
         self.assertEqual(loaded.project_root, settings.project_root)
         self.assertEqual(loaded.domain, "clean-swift-mule.ngrok-free.app")
         self.assertEqual(loaded.port, 9000)
-        self.assertEqual(loaded.oauth_client_id, "rmr-custom-client")
+        self.assertEqual(loaded.oauth_client_id, "live-repo-custom-client")
         self.assertEqual(loaded.oauth_client_secret.get_secret_value(), "s" * 40)
         self.assertEqual(loaded.owner_passcode.get_secret_value(), "p" * 20)
         self.assertTrue(loaded.allow_write)
@@ -188,7 +188,7 @@ class TestDesktopConfig(unittest.TestCase):
         original = config_file.read_bytes()
 
         with (
-            patch("rmr.desktop_config.os.replace", side_effect=OSError("replace failed")),
+            patch("live_repo_mcp.desktop_config.os.replace", side_effect=OSError("replace failed")),
             self.assertRaises(OSError),
         ):
             save_settings(config_file, settings.model_copy(update={"port": 9000}))
@@ -207,7 +207,7 @@ class TestDesktopConfig(unittest.TestCase):
             "project_root": str(self.repo_root),
             "domain": "example.com",
             "port": 8000,
-            "oauth_client_id": "rmr-valid-client",
+            "oauth_client_id": "live-repo-valid-client",
             "oauth_client_secret": "s" * 32,
             "owner_passcode": "p" * 16,
             "allow_write": False,

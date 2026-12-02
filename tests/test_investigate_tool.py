@@ -1,12 +1,13 @@
 """Unit tests for Tier 2 Investigation Tool (TASK-18)."""
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
 import pytest
 from fastmcp import FastMCP
 from pydantic import ValidationError
 
-from rmr.tools.investigate_tool import (
+from live_repo_mcp.tools.investigate_tool import (
     investigate_codebase,
     register_investigate_tool,
 )
@@ -228,7 +229,7 @@ def test_investigate_unknown_project():
 def test_investigate_invalid_mode():
     with pytest.raises(ValidationError):
         investigate_codebase(
-            project_id="rmr",
+            project_id="live-repo-mcp",
             mode="invalid_mode",  # type: ignore[arg-type]
         )
 

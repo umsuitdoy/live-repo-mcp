@@ -9,9 +9,9 @@ import pytest
 
 tk = pytest.importorskip("tkinter")
 
-from rmr import desktop_ui
-from rmr.desktop_config import build_public_url
-from rmr.desktop_runtime import SessionStatus
+from live_repo_mcp import desktop_ui
+from live_repo_mcp.desktop_config import build_public_url
+from live_repo_mcp.desktop_runtime import SessionStatus
 
 
 class _FakeController:

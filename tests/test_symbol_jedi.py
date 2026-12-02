@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from rmr.inspectors.symbol_jedi import find_symbol
+from live_repo_mcp.inspectors.symbol_jedi import find_symbol
 
 
 class TestSymbolJedi:

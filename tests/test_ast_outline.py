@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from rmr.inspectors.ast_outline import (
+from live_repo_mcp.inspectors.ast_outline import (
     extract_directory_outline,
     extract_file_outline,
     format_outlines_text,

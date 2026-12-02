@@ -1,8 +1,8 @@
-"""Unit tests for RMR Truncator (TASK-04)."""
+"""Unit tests for LiveRepoMCP Truncator (TASK-04)."""
 
 import unittest
 
-from rmr.core.truncator import (
+from live_repo_mcp.core.truncator import (
     truncate_items_by_bytes,
     truncate_list,
     truncate_snippet,

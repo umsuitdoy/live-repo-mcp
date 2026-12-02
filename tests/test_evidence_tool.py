@@ -1,12 +1,13 @@
 """Unit tests for Tier 3 Evidence Tool (TASK-19)."""
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
 import pytest
 from fastmcp import FastMCP
 
-from rmr.schemas import EvidenceTarget
-from rmr.tools.evidence_tool import (
+from live_repo_mcp.schemas import EvidenceTarget
+from live_repo_mcp.tools.evidence_tool import (
     inspect_evidence,
     register_evidence_tool,
 )

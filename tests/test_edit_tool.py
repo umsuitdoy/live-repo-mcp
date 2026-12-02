@@ -9,9 +9,9 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 
-from rmr.core.write_guard import WriteGate
-from rmr.schemas import ProjectConfig
-from rmr.tools import apply_edits, register_analysis_tools, register_edit_tool
+from live_repo_mcp.core.write_guard import WriteGate
+from live_repo_mcp.schemas import ProjectConfig
+from live_repo_mcp.tools import apply_edits, register_analysis_tools, register_edit_tool
 
 
 def _init_git_repo(path: Path) -> None:
@@ -133,7 +133,7 @@ def test_fastmcp_client_live_hot_toggle(edit_env, tmp_path: Path) -> None:
                 )
             assert (repo / "main.py").read_text(encoding="utf-8") == "VALUE = 1\n"
 
-            # 2. Hot-toggle ON via separate WriteGate instance (simulating RMR Desktop UI)
+            # 2. Hot-toggle ON via separate WriteGate instance (simulating LiveRepoMCP Desktop UI)
             ui_gate.set_enabled(True)
             overview = await client.call_tool("get_project_overview", {"project_id": "demo"})
             fp = overview.data["tree_state"]["worktree_fingerprint"]

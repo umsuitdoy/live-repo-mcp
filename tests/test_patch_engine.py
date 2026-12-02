@@ -7,10 +7,15 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
-from rmr.core.write_guard import MAX_FILE_BYTES
-from rmr.inspectors.git_cli import get_tree_state
-from rmr.schemas import AppliedFileResult, ApplyEditsInput, ApplyEditsOutput, FileEdit
-from rmr.writers import apply_edits_batch
+from live_repo_mcp.core.write_guard import MAX_FILE_BYTES
+from live_repo_mcp.inspectors.git_cli import get_tree_state
+from live_repo_mcp.schemas import (
+    AppliedFileResult,
+    ApplyEditsInput,
+    ApplyEditsOutput,
+    FileEdit,
+)
+from live_repo_mcp.writers import apply_edits_batch
 
 
 def _init_git_repo(path: Path) -> None:
@@ -325,7 +330,7 @@ def test_apply_edits_batch_diff_truncation_and_tmp_cleanup(git_repo: Path) -> No
 
     original_app = (git_repo / "app.py").read_bytes()
     with (
-        patch("rmr.writers.patch_engine.os.replace", side_effect=OSError("io fail")),
+        patch("live_repo_mcp.writers.patch_engine.os.replace", side_effect=OSError("io fail")),
         pytest.raises(OSError),
     ):
         apply_edits_batch(

@@ -1,11 +1,11 @@
-"""Unit tests for RMR FastMCP Application and Entrypoint (TASK-05)."""
+"""Unit tests for LiveRepoMCP FastMCP Application and Entrypoint (TASK-05)."""
 
 import asyncio
 import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from rmr.app import (
+from live_repo_mcp.app import (
     SERVER_INSTRUCTIONS,
     build_parser,
     create_app,
@@ -16,9 +16,9 @@ from rmr.app import (
 class TestApp(unittest.TestCase):
     def test_create_app_initialization(self):
         app = create_app()
-        self.assertEqual(app.name, "rmr")
+        self.assertEqual(app.name, "live-repo-mcp")
         self.assertEqual(app.instructions, SERVER_INSTRUCTIONS)
-        self.assertIn("RMR", app.instructions)
+        self.assertIn("LiveRepoMCP", app.instructions)
         self.assertIn("Tier 1 (Orientation): Call get_project_overview", app.instructions)
         self.assertIn("Tier 2 (Investigation): Use investigate_codebase", app.instructions)
         self.assertIn("Tier 3 (Evidence): Call inspect_evidence", app.instructions)
@@ -42,11 +42,11 @@ class TestApp(unittest.TestCase):
             self.assertFalse(is_err)
             self.assertIn('"status"', result.content[0].text)
             self.assertIn('"ok"', result.content[0].text)
-            self.assertIn('"RMR Read-Only MCP"', result.content[0].text)
+            self.assertIn('"LiveRepoMCP"', result.content[0].text)
 
         asyncio.run(_verify_tool())
 
-    def test_rmr_tools_registered_in_app(self):
+    def test_live_repo_mcp_tools_registered_in_app(self):
         app = create_app()
 
         async def _verify():
@@ -73,6 +73,7 @@ class TestApp(unittest.TestCase):
     def test_build_parser_defaults(self):
         with patch.dict(os.environ, {}, clear=True):
             parser = build_parser()
+            self.assertEqual(parser.prog, "live-repo-server")
             args = parser.parse_args([])
             self.assertEqual(args.transport, "stdio")
             self.assertEqual(args.host, "127.0.0.1")
@@ -100,10 +101,10 @@ class TestApp(unittest.TestCase):
 
     def test_build_parser_env_variables(self):
         env_vars = {
-            "RMR_TRANSPORT": "sse",
-            "RMR_HOST": "192.168.1.10",
-            "RMR_PORT": "7000",
-            "RMR_PATH": "/sse/endpoint",
+            "LIVE_REPO_MCP_TRANSPORT": "sse",
+            "LIVE_REPO_MCP_HOST": "192.168.1.10",
+            "LIVE_REPO_MCP_PORT": "7000",
+            "LIVE_REPO_MCP_PATH": "/sse/endpoint",
         }
         with patch.dict(os.environ, env_vars, clear=True):
             parser = build_parser()
@@ -114,12 +115,12 @@ class TestApp(unittest.TestCase):
             self.assertEqual(args.path, "/sse/endpoint")
 
     def test_build_parser_invalid_port_fallback(self):
-        with patch.dict(os.environ, {"RMR_PORT": "not-an-int"}, clear=True):
+        with patch.dict(os.environ, {"LIVE_REPO_MCP_PORT": "not-an-int"}, clear=True):
             parser = build_parser()
             args = parser.parse_args([])
             self.assertEqual(args.port, 8000)
 
-    @patch("rmr.app.create_app")
+    @patch("live_repo_mcp.app.create_app")
     def test_main_runs_stdio(self, mock_create_app):
         mock_app = MagicMock()
         mock_create_app.return_value = mock_app
@@ -129,7 +130,7 @@ class TestApp(unittest.TestCase):
         mock_create_app.assert_called_once()
         mock_app.run.assert_called_once_with(transport="stdio")
 
-    @patch("rmr.app.create_app")
+    @patch("live_repo_mcp.app.create_app")
     def test_main_runs_http_transports(self, mock_create_app):
         mock_app = MagicMock()
         mock_create_app.return_value = mock_app
@@ -155,7 +156,7 @@ class TestApp(unittest.TestCase):
             path="/mcp/v1",
         )
 
-    @patch("rmr.app.create_app")
+    @patch("live_repo_mcp.app.create_app")
     def test_main_handles_keyboard_interrupt(self, mock_create_app):
         mock_app = MagicMock()
         mock_app.run.side_effect = KeyboardInterrupt()
@@ -165,7 +166,7 @@ class TestApp(unittest.TestCase):
         main(["--transport", "stdio"])
         mock_app.run.assert_called_once_with(transport="stdio")
 
-    @patch("rmr.app.create_app")
+    @patch("live_repo_mcp.app.create_app")
     def test_main_handles_cancelled_error(self, mock_create_app):
         mock_app = MagicMock()
         mock_app.run.side_effect = asyncio.CancelledError()
@@ -175,7 +176,7 @@ class TestApp(unittest.TestCase):
         main(["--transport", "streamable-http"])
         mock_app.run.assert_called_once()
 
-    @patch("rmr.app.create_app")
+    @patch("live_repo_mcp.app.create_app")
     def test_main_handles_exception_group_keyboard_interrupt(self, mock_create_app):
         mock_app = MagicMock()
         mock_app.run.side_effect = BaseExceptionGroup(
@@ -186,7 +187,7 @@ class TestApp(unittest.TestCase):
         main(["--transport", "stdio"])
         mock_app.run.assert_called_once()
 
-    @patch("rmr.app.create_app")
+    @patch("live_repo_mcp.app.create_app")
     def test_main_raises_unhandled_exception_group(self, mock_create_app):
         mock_app = MagicMock()
         mock_app.run.side_effect = BaseExceptionGroup(
@@ -198,7 +199,7 @@ class TestApp(unittest.TestCase):
             main(["--transport", "stdio"])
 
 
-    @patch("rmr.app.create_app")
+    @patch("live_repo_mcp.app.create_app")
     def test_main_passes_allow_write(self, mock_create_app):
         mock_app = MagicMock()
         mock_create_app.return_value = mock_app

@@ -1,15 +1,15 @@
-"""Unit tests for RMR Core Registry and Payload Truncator (TASK-06)."""
+"""Unit tests for LiveRepoMCP Core Registry and Payload Truncator (TASK-06)."""
 
 from pathlib import Path
 
 import pytest
 
-from rmr.core.registry import (
+from live_repo_mcp.core.registry import (
     find_default_config_path,
     get_project,
     load_projects_config,
 )
-from rmr.core.truncator import (
+from live_repo_mcp.core.truncator import (
     truncate_list,
     truncate_text_lines,
 )

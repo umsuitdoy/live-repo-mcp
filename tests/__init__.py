@@ -1,1 +1,1 @@
-"""RMR test suite."""
+"""LiveRepoMCP test suite."""

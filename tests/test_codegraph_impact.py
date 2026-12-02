@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from rmr.inspectors.codegraph import trace_impact
+from live_repo_mcp.inspectors.codegraph import trace_impact
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def test_impact_paths_depth_scope_and_caps(indexed_repo):
 
 
 def test_impact_drops_unsafe_intermediate(tmp_path, monkeypatch):
-    from rmr.inspectors import codegraph
+    from live_repo_mcp.inspectors import codegraph
 
     repo = tmp_path / "repo"
     repo.mkdir()

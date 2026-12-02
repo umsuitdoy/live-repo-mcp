@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastmcp import FastMCP
 
-from rmr.tools.overview_tool import (
+from live_repo_mcp.tools.overview_tool import (
     get_project_overview,
     register_overview_tool,
 )
@@ -35,7 +35,7 @@ def mock_project_env(tmp_path: Path):
     src_dir.mkdir()
     (src_dir / "main.py").write_text("print('hello')\n", encoding="utf-8")
 
-    adr_dir = repo_dir / ".rmr" / "adr"
+    adr_dir = repo_dir / ".live-repo-mcp" / "adr"
     adr_dir.mkdir(parents=True)
     (adr_dir / "ADR-001-use-fastmcp.md").write_text(
         "---\nid: ADR-001\nscope: project:sample\ncategory: architecture\n"
@@ -76,7 +76,7 @@ def test_get_project_overview_list_mode():
     assert "projects" in res
     assert isinstance(res["projects"], list)
     project_ids = [p["project_id"] for p in res["projects"]]
-    assert "rmr" in project_ids
+    assert "live-repo-mcp" in project_ids
 
 
 def test_get_project_overview_custom_config(mock_project_env):
@@ -111,7 +111,7 @@ def test_get_project_overview_custom_config(mock_project_env):
         "title": "Use FastMCP",
         "status": "verified",
         "updated_at": "2026-11-10",
-        "file_path": ".rmr/adr/ADR-001-use-fastmcp.md",
+        "file_path": ".live-repo-mcp/adr/ADR-001-use-fastmcp.md",
     }]
 
 
@@ -134,9 +134,9 @@ def test_get_project_overview_unknown_project():
         get_project_overview(project_id="nonexistent_proj_999")
 
 
-def test_get_project_overview_rmr():
-    res = get_project_overview("rmr")
-    assert res["project_id"] == "rmr"
+def test_get_project_overview_live_repo_mcp():
+    res = get_project_overview("live-repo-mcp")
+    assert res["project_id"] == "live-repo-mcp"
     assert "tree_state" in res
     assert res["total_files"] > 0
     assert any("README.md" in d["path"] for d in res["entry_docs"])

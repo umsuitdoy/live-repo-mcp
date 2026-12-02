@@ -1,4 +1,4 @@
-"""Tests for RmrOAuthProvider (OAuth 2.1, DCR, consent gate, hashed persistence)."""
+"""Tests for LiveRepoOAuthProvider (OAuth 2.1, DCR, consent gate, hashed persistence)."""
 
 from __future__ import annotations
 
@@ -30,12 +30,12 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata
 from pydantic import AnyUrl
 
-from rmr.auth import (
+from live_repo_mcp.auth import (
     DEFAULT_ALLOWED_REDIRECT_URIS,
-    RmrOAuthProvider,
+    LiveRepoOAuthProvider,
     clear_oauth_state,
 )
-from rmr.tunnel import ALLOWED_OAUTH_PATHS, LOOPBACK, MCP_PATH, _AllowedPaths
+from live_repo_mcp.tunnel import ALLOWED_OAUTH_PATHS, LOOPBACK, MCP_PATH, _AllowedPaths
 
 CLIENT_ID = "gemini-static-client"
 CLIENT_SECRET = "super-secret-client-credential"
@@ -68,9 +68,9 @@ def _free_port() -> int:
 
 @contextmanager
 def _running_oauth_server(
-    provider: RmrOAuthProvider, port: int
+    provider: LiveRepoOAuthProvider, port: int
 ) -> Iterator[str]:
-    mcp_app = FastMCP(name="rmr", auth=provider)
+    mcp_app = FastMCP(name="live-repo-mcp", auth=provider)
 
     @mcp_app.tool(description="Ping test tool")
     def ping() -> dict[str, str]:
@@ -116,8 +116,8 @@ def _running_oauth_server(
 
 def _make_provider(
     base_url: str, *, state_file: Path | None = None, access_token_ttl: int = 3600
-) -> RmrOAuthProvider:
-    return RmrOAuthProvider(
+) -> LiveRepoOAuthProvider:
+    return LiveRepoOAuthProvider(
         base_url=base_url,
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET,
@@ -188,9 +188,9 @@ async def _authorize_and_consent(
 
 
 def test_discovery_metadata_endpoints(tmp_path: Path):
-    base_url = "https://rmr.example.test"
+    base_url = "https://live-repo.example.test"
     provider = _make_provider(base_url, state_file=tmp_path / "oauth.json")
-    app = FastMCP(name="rmr", auth=provider).http_app(
+    app = FastMCP(name="live-repo-mcp", auth=provider).http_app(
         path=MCP_PATH, transport="streamable-http"
     )
 
@@ -346,9 +346,9 @@ def test_static_client_full_pkce_flow_and_mcp_access(tmp_path: Path):
 
 
 def test_consent_gate_errors_deny_and_attempt_cap():
-    base_url = "https://rmr.example.test"
+    base_url = "https://live-repo.example.test"
     provider = _make_provider(base_url)
-    app = FastMCP(name="rmr", auth=provider).http_app(
+    app = FastMCP(name="live-repo-mcp", auth=provider).http_app(
         path=MCP_PATH, transport="streamable-http"
     )
     _, challenge = _pkce_pair()
@@ -450,10 +450,10 @@ def test_consent_gate_errors_deny_and_attempt_cap():
 
 
 def test_refresh_rotation_hashed_persistence_and_clear_state(tmp_path: Path):
-    base_url = "https://rmr.example.test"
+    base_url = "https://live-repo.example.test"
     state_file = tmp_path / "oauth_state.json"
     provider1 = _make_provider(base_url, state_file=state_file)
-    app1 = FastMCP(name="rmr", auth=provider1).http_app(
+    app1 = FastMCP(name="live-repo-mcp", auth=provider1).http_app(
         path=MCP_PATH, transport="streamable-http"
     )
     verifier, challenge = _pkce_pair()
@@ -536,7 +536,7 @@ def test_refresh_rotation_hashed_persistence_and_clear_state(tmp_path: Path):
 
         # Simulate restart: create a new provider pointing at the same state_file
         provider2 = _make_provider(base_url, state_file=state_file)
-        app2 = FastMCP(name="rmr", auth=provider2).http_app(
+        app2 = FastMCP(name="live-repo-mcp", auth=provider2).http_app(
             path=MCP_PATH, transport="streamable-http"
         )
 
@@ -587,9 +587,9 @@ def test_refresh_rotation_hashed_persistence_and_clear_state(tmp_path: Path):
 
 
 def test_dcr_and_authorize_redirect_uri_whitelist_and_logging(caplog):
-    base_url = "https://rmr.example.test"
+    base_url = "https://live-repo.example.test"
     provider = _make_provider(base_url)
-    app = FastMCP(name="rmr", auth=provider).http_app(
+    app = FastMCP(name="live-repo-mcp", auth=provider).http_app(
         path=MCP_PATH, transport="streamable-http"
     )
     verifier, challenge = _pkce_pair()
@@ -696,7 +696,7 @@ def test_dcr_and_authorize_redirect_uri_whitelist_and_logging(caplog):
                 )
             )
 
-    with caplog.at_level(logging.INFO, logger="rmr.oauth"):
+    with caplog.at_level(logging.INFO, logger="live_repo_mcp.oauth"):
         asyncio.run(_run())
 
     logs = caplog.text
@@ -710,10 +710,10 @@ def test_dcr_and_authorize_redirect_uri_whitelist_and_logging(caplog):
 
 def test_token_expiry_and_resource_validation(tmp_path: Path, monkeypatch):
     now = [1_700_000_000.0]
-    monkeypatch.setattr("rmr.auth.oauth_provider.time.time", lambda: now[0])
+    monkeypatch.setattr("live_repo_mcp.auth.oauth_provider.time.time", lambda: now[0])
 
-    base_url = "https://rmr.example.test"
-    provider = RmrOAuthProvider(
+    base_url = "https://live-repo.example.test"
+    provider = LiveRepoOAuthProvider(
         base_url=base_url,
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET,
@@ -722,7 +722,7 @@ def test_token_expiry_and_resource_validation(tmp_path: Path, monkeypatch):
         access_token_ttl=60,
         auth_code_ttl=30,
     )
-    app = FastMCP(name="rmr", auth=provider).http_app(
+    app = FastMCP(name="live-repo-mcp", auth=provider).http_app(
         path=MCP_PATH, transport="streamable-http"
     )
     verifier, challenge = _pkce_pair()

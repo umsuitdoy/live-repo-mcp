@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from rmr.core.path_guard import resolve_read_path
+from live_repo_mcp.core.path_guard import resolve_read_path
 
 
 def test_path_traversal_blocked(tmp_path: Path) -> None:

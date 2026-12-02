@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from rmr.inspectors.git_cli import (
+from live_repo_mcp.inspectors.git_cli import (
     get_git_diff,
     get_tree_state,
     list_project_files,
 )
-from rmr.schemas import TreeState
+from live_repo_mcp.schemas import TreeState
 
 
 def _run(cmd: list[str], cwd: Path) -> str:

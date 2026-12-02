@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from rmr.inspectors.file_reader import read_file_lines, read_symbol_content
+from live_repo_mcp.inspectors.file_reader import read_file_lines, read_symbol_content
 
 
 class TestFileReader:

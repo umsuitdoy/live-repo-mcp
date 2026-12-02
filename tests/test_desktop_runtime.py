@@ -11,8 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from rmr import desktop_runtime as runtime
-from rmr.desktop_config import DesktopSettings
+from live_repo_mcp import desktop_runtime as runtime
+from live_repo_mcp.desktop_config import DesktopSettings
 
 
 class FakeChild:
@@ -55,7 +55,7 @@ def settings(tmp_path):
     return DesktopSettings(
         project_root=repo,
         domain="example.ngrok.app",
-        oauth_client_id="rmr-test-client",
+        oauth_client_id="live-repo-test-client",
         oauth_client_secret="s" * 36,
         owner_passcode="p" * 16,
     )
@@ -116,10 +116,10 @@ def test_starts_oauth_server_before_tunnel_with_hot_toggle_and_stops_cleanly(
     passcode = settings.owner_passcode.get_secret_value()
     assert all(secret not in arg and passcode not in arg for arg in server_command)
     assert all(secret not in arg and passcode not in arg for arg in tunnel_command)
-    assert server_call.kwargs["env"]["RMR_OAUTH_CLIENT_ID"] == settings.oauth_client_id
-    assert server_call.kwargs["env"]["RMR_OAUTH_CLIENT_SECRET"] == secret
-    assert server_call.kwargs["env"]["RMR_OAUTH_OWNER_PASSCODE"] == passcode
-    assert server_call.kwargs["env"]["RMR_SESSION_DOMAIN"] == settings.domain
+    assert server_call.kwargs["env"]["LIVE_REPO_MCP_OAUTH_CLIENT_ID"] == settings.oauth_client_id
+    assert server_call.kwargs["env"]["LIVE_REPO_MCP_OAUTH_CLIENT_SECRET"] == secret
+    assert server_call.kwargs["env"]["LIVE_REPO_MCP_OAUTH_OWNER_PASSCODE"] == passcode
+    assert server_call.kwargs["env"]["LIVE_REPO_MCP_SESSION_DOMAIN"] == settings.domain
     assert tunnel_command[2] == f"127.0.0.1:{settings.port}"
     assert "--inspect=false" in tunnel_command
 
@@ -189,7 +189,7 @@ def test_ngrok_auth_error_does_not_expose_raw_output(controller, settings, launc
 
 
 @pytest.mark.parametrize(
-    "index, label, sibling", [(1, "RMR server", "ngrok"), (2, "ngrok", "server")]
+    "index, label, sibling", [(1, "LiveRepoMCP server", "ngrok"), (2, "ngrok", "server")]
 )
 def test_unexpected_exit_stops_sibling(
     controller, settings, launcher, index, label, sibling

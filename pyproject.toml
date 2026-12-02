@@ -1,13 +1,38 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.26.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "rmr"
-version = "0.1.0"
-description = "Read-Only Code Intelligence MCP Server"
+name = "live-repo-mcp"
+version = "2.2.0"
+description = "Connect your local Git repositories to web-based AI with live code intelligence, structural search, call graphs, Git diffs, and guarded editing."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
+authors = [{ name = "Minh Tuan (umsuitdoy)" }]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "git",
+    "code-intelligence",
+    "local-ai",
+    "claude",
+    "chatgpt",
+    "gemini",
+    "oauth2",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development",
+    "Topic :: Utilities",
+]
 dependencies = [
     "fastmcp>=2.0.0",
     "pydantic>=2.6.0",
@@ -22,13 +47,23 @@ dev = [
     "ruff>=0.4.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/umsuitdoy/live-repo-mcp"
+Repository = "https://github.com/umsuitdoy/live-repo-mcp"
+Issues = "https://github.com/umsuitdoy/live-repo-mcp/issues"
+
 [project.scripts]
-rmr-desktop = "rmr.desktop_ui:main"
-rmr-server = "rmr.app:main"
-rmr-web = "rmr.web_cli:main"
+live-repo-mcp = "live_repo_mcp.cli:main"
+live-repo = "live_repo_mcp.cli:main"
+live-repo-web = "live_repo_mcp.web_cli:main"
+live-repo-desktop = "live_repo_mcp.desktop_ui:main"
+live-repo-server = "live_repo_mcp.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/live_repo_mcp"]
 
 [tool.hatch.build.targets.sdist]
 exclude = [
     "/config/projects.yaml",
-    "/.rmr",
+    "/.live-repo-mcp",
 ]

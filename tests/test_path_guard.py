@@ -1,9 +1,9 @@
-"""Unit tests for RMR Core Path Guard (TASK-03)."""
+"""Unit tests for LiveRepoMCP Core Path Guard (TASK-03)."""
 
 import unittest
 from pathlib import Path
 
-from rmr.core.path_guard import resolve_read_path
+from live_repo_mcp.core.path_guard import resolve_read_path
 
 
 class TestPathGuard(unittest.TestCase):
@@ -24,8 +24,8 @@ class TestPathGuard(unittest.TestCase):
         self.assertEqual(target, root / "pyproject.toml")
         self.assertTrue(target.is_file())
 
-        core_dir = resolve_read_path(root, "src/rmr/core")
-        self.assertEqual(core_dir, root / "src" / "rmr" / "core")
+        core_dir = resolve_read_path(root, "src/live_repo_mcp/core")
+        self.assertEqual(core_dir, root / "src" / "live_repo_mcp" / "core")
         self.assertTrue(core_dir.is_dir())
 
     def test_resolve_read_path_nonexistent_inside_root(self):

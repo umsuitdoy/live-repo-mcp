@@ -1,5 +1,5 @@
 projects:
-  rmr:
+  live-repo-mcp:
     root_path: "."
     language: "python"
     entry_docs:

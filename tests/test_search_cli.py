@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from rmr.inspectors.search_cli import run_ast_grep, run_ripgrep
+from live_repo_mcp.inspectors.search_cli import run_ast_grep, run_ripgrep
 
 
 class TestSearchCli:
@@ -41,7 +41,7 @@ class TestSearchCli:
             assert kwargs.get("shell") is False
             return orig_run(cmd, *args, **kwargs)
 
-        with patch("rmr.inspectors.search_cli.subprocess.run", side_effect=spy_run):
+        with patch("live_repo_mcp.inspectors.search_cli.subprocess.run", side_effect=spy_run):
             for malicious_query in ["-e", "--pcre2", "-v", "--invalid-flag-attempt"]:
                 matches, trunc = run_ripgrep(tmp_path, malicious_query, max_results=5)
                 assert matches == []
@@ -59,7 +59,7 @@ class TestSearchCli:
         sample.write_text("def target_func():\n    return 42\n", encoding="utf-8")
 
         with patch(
-            "rmr.inspectors.search_cli.subprocess.run",
+            "live_repo_mcp.inspectors.search_cli.subprocess.run",
             side_effect=FileNotFoundError("Executable not found"),
         ):
             rg_matches, rg_trunc = run_ripgrep(tmp_path, "target_func", max_results=5)
@@ -93,7 +93,7 @@ class TestSearchCli:
                 {
                     "type": "match",
                     "data": {
-                        "path": {"text": "src\\rmr\\core\\path_guard.py"},
+                        "path": {"text": "src\\live_repo_mcp\\core\\path_guard.py"},
                         "line_number": 16,
                         "lines": {"text": "def resolve_read_path():\r\n"},
                     },
@@ -103,9 +103,9 @@ class TestSearchCli:
                 {
                     "type": "match",
                     "data": {
-                        "path": {"text": "src\\rmr\\inspectors\\ast_outline.py"},
+                        "path": {"text": "src\\live_repo_mcp\\inspectors\\ast_outline.py"},
                         "line_number": 6,
-                        "lines": {"text": "from rmr.core.path_guard import resolve_read_path\n"},
+                        "lines": {"text": "from live_repo_mcp.core.path_guard import resolve_read_path\n"},
                     },
                 }
             ),
@@ -113,12 +113,12 @@ class TestSearchCli:
         fake_proc = subprocess.CompletedProcess(
             args=["rg"], returncode=0, stdout="\n".join(fake_lines), stderr=""
         )
-        with patch("rmr.inspectors.search_cli.subprocess.run", return_value=fake_proc):
+        with patch("live_repo_mcp.inspectors.search_cli.subprocess.run", return_value=fake_proc):
             matches, trunc = run_ripgrep(Path("src"), "resolve_read_path", max_results=1)
             assert trunc is True
             assert len(matches) == 1
             assert matches[0] == {
-                "file": "src/rmr/core/path_guard.py",
+                "file": "src/live_repo_mcp/core/path_guard.py",
                 "line": 16,
                 "snippet": "def resolve_read_path():",
             }
@@ -127,7 +127,7 @@ class TestSearchCli:
         fake_json = json.dumps(
             [
                 {
-                    "file": "src\\rmr\\app.py",
+                    "file": "src\\live_repo_mcp\\app.py",
                     "range": {"start": {"line": 9, "column": 0}},
                     "lines": "def create_server():\r\n",
                 }
@@ -136,14 +136,14 @@ class TestSearchCli:
         fake_proc = subprocess.CompletedProcess(
             args=["sg"], returncode=0, stdout=fake_json, stderr=""
         )
-        with patch("rmr.inspectors.search_cli.subprocess.run", return_value=fake_proc) as m:
+        with patch("live_repo_mcp.inspectors.search_cli.subprocess.run", return_value=fake_proc) as m:
             matches, trunc = run_ast_grep(
                 Path("src"), "def $F(): $$$", language="python", max_results=5
             )
             assert trunc is False
             assert len(matches) == 1
             assert matches[0] == {
-                "file": "src/rmr/app.py",
+                "file": "src/live_repo_mcp/app.py",
                 "line": 10,
                 "snippet": "def create_server():",
             }
@@ -159,7 +159,7 @@ class TestSearchCli:
         minified.write_text("var a = 1; " + ("x" * 1000) + " needle_token " + ("y" * 1000) + "\n", encoding="utf-8")
 
         with patch(
-            "rmr.inspectors.search_cli.subprocess.run",
+            "live_repo_mcp.inspectors.search_cli.subprocess.run",
             side_effect=FileNotFoundError("rg missing"),
         ):
             matches, trunc = run_ripgrep(tmp_path, "needle_token", max_results=5)
@@ -181,7 +181,7 @@ class TestSearchCli:
         fake_proc = subprocess.CompletedProcess(
             args=["sg"], returncode=0, stdout=json.dumps(fake_items), stderr=""
         )
-        with patch("rmr.inspectors.search_cli.subprocess.run", return_value=fake_proc):
+        with patch("live_repo_mcp.inspectors.search_cli.subprocess.run", return_value=fake_proc):
             ast_matches, ast_trunc = run_ast_grep(
                 Path("src"), "def $F(): $$$", language="python", max_results=50
             )

@@ -10,8 +10,8 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from rmr.app import create_app, create_session_app
-from rmr.tools import get_project_overview, investigate_codebase
+from live_repo_mcp.app import create_app, create_session_app
+from live_repo_mcp.tools import get_project_overview, investigate_codebase
 
 ANALYSIS_TOOLS = {"get_project_overview", "investigate_codebase", "inspect_evidence"}
 
@@ -175,10 +175,10 @@ def test_overview_and_outline_ignore_outside_symlinks(session_repos):
         "---\nid: ADR-1\nscope: project:other\ncategory: architecture\n---\n# Outside ADR\n",
         encoding="utf-8",
     )
-    (first / ".rmr").mkdir()
+    (first / ".live-repo-mcp").mkdir()
     try:
         (first / "docs" / "outside.md").symlink_to(adr)
-        (first / ".rmr" / "adr").symlink_to(second / "docs", target_is_directory=True)
+        (first / ".live-repo-mcp" / "adr").symlink_to(second / "docs", target_is_directory=True)
         (first / "outside.py").symlink_to(second / "outside.py")
     except OSError as exc:
         pytest.skip(f"Symlinks are unavailable: {exc}")
@@ -200,7 +200,7 @@ def test_overview_does_not_read_adr_directory_junction(session_repos):
         "---\nid: ADR-1\nscope: project:other\ncategory: architecture\n---\n# Outside ADR\n",
         encoding="utf-8",
     )
-    (first / ".rmr").mkdir()
+    (first / ".live-repo-mcp").mkdir()
     result = subprocess.run(
         [
             "cmd.exe",
@@ -208,7 +208,7 @@ def test_overview_does_not_read_adr_directory_junction(session_repos):
             "/c",
             "mklink",
             "/J",
-            str(first / ".rmr" / "adr"),
+            str(first / ".live-repo-mcp" / "adr"),
             str(outside_docs),
         ],
         capture_output=True,
@@ -229,7 +229,7 @@ def test_search_drops_outside_result(session_repos, monkeypatch, mode, search):
         {"file": str(second / "outside.py"), "line": 1, "snippet": "outside"},
     ]
     monkeypatch.setattr(
-        f"rmr.tools.investigate_tool.{search}",
+        f"live_repo_mcp.tools.investigate_tool.{search}",
         lambda *args, **kwargs: (matches, False),
     )
     result = investigate_codebase(

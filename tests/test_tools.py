@@ -1,4 +1,4 @@
-"""Integration and End-to-End tests for RMR analysis tools (TASK-21)."""
+"""Integration and End-to-End tests for LiveRepoMCP analysis tools (TASK-21)."""
 
 import asyncio
 import subprocess
@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from fastmcp.exceptions import ToolError
 
-from rmr.app import create_app
-from rmr.tools import (
+from live_repo_mcp.app import create_app
+from live_repo_mcp.tools import (
     get_project_overview,
     inspect_evidence,
     investigate_codebase,
@@ -17,12 +17,12 @@ from rmr.tools import (
 
 def _init_git_repo(path: Path) -> None:
     subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "RmrTester"], cwd=path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "LiveRepoTester"], cwd=path, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=path, check=True, capture_output=True)
 
 
 @pytest.fixture
-def sample_rmr_env(tmp_path: Path):
+def sample_live_repo_env(tmp_path: Path):
     """Set up a complete test environment: git repo, docs, ADRs, and config."""
     repo_dir = tmp_path / "repo"
     repo_dir.mkdir()
@@ -62,8 +62,8 @@ def create_server() -> AppServer:
     readme_md = repo_dir / "README.md"
     readme_md.write_text("# Sample Project\nOverview documentation.", encoding="utf-8")
 
-    # .rmr/adr
-    adr_dir = repo_dir / ".rmr" / "adr"
+    # .live-repo-mcp/adr
+    adr_dir = repo_dir / ".live-repo-mcp" / "adr"
     adr_dir.mkdir(parents=True)
     (adr_dir / "ADR-001-architecture.md").write_text(
         "---\nid: ADR-001\nscope: project:sample_project\ncategory: architecture\n"
@@ -106,9 +106,9 @@ def test_local_mcp_exposes_read_only_tools():
         assert "config_path" not in tool.parameters.get("properties", {})
 
 
-def test_tool_get_project_overview_list_and_detail(sample_rmr_env):
+def test_tool_get_project_overview_list_and_detail(sample_live_repo_env):
     """2. Tool 1 (get_project_overview): verify both project listing and detail modes."""
-    cfg = sample_rmr_env["config_path"]
+    cfg = sample_live_repo_env["config_path"]
 
     # 2.1. List mode (project_id=None)
     overview_list = get_project_overview(project_id=None, config_path=cfg)
@@ -145,9 +145,9 @@ def test_tool_get_project_overview_list_and_detail(sample_rmr_env):
         get_project_overview(project_id="sample_project", subpath="../../etc", config_path=cfg)
 
 
-def test_tool_investigate_codebase_all_modes(sample_rmr_env):
+def test_tool_investigate_codebase_all_modes(sample_live_repo_env):
     """3. Tool 2 (investigate_codebase): verify outline, symbol, grep, and ast modes."""
-    cfg = sample_rmr_env["config_path"]
+    cfg = sample_live_repo_env["config_path"]
 
     # 3.1. Outline mode
     res_outline = investigate_codebase(project_id="sample_project", mode="outline", config_path=cfg)
@@ -196,10 +196,10 @@ def test_tool_investigate_codebase_all_modes(sample_rmr_env):
         investigate_codebase(project_id="sample_project", mode="symbol", query="", config_path=cfg)
 
 
-def test_tool_inspect_evidence_lines_symbol_and_diff(sample_rmr_env):
+def test_tool_inspect_evidence_lines_symbol_and_diff(sample_live_repo_env):
     """4. Tool 3 (inspect_evidence): verify file_lines, symbol, git_diff, SHA-256, and truncation."""
-    cfg = sample_rmr_env["config_path"]
-    repo = sample_rmr_env["repo_dir"]
+    cfg = sample_live_repo_env["config_path"]
+    repo = sample_live_repo_env["repo_dir"]
 
     # Modify main.py in working tree to create git diff
     (repo / "src" / "main.py").write_text(
@@ -248,11 +248,11 @@ def test_tool_inspect_evidence_lines_symbol_and_diff(sample_rmr_env):
         )
 
 
-def test_fastmcp_end_to_end_tool_calls_and_security(sample_rmr_env, monkeypatch):
+def test_fastmcp_end_to_end_tool_calls_and_security(sample_live_repo_env, monkeypatch):
     """Exercise the three analysis tools and path boundaries through FastMCP."""
-    cfg = sample_rmr_env["config_path"]
+    cfg = sample_live_repo_env["config_path"]
 
-    monkeypatch.setattr("rmr.core.registry.find_default_config_path", lambda: cfg)
+    monkeypatch.setattr("live_repo_mcp.core.registry.find_default_config_path", lambda: cfg)
 
     app = create_app()
 

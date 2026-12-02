@@ -1,10 +1,10 @@
-"""Unit tests for RMR Pydantic v2 data contracts and security invariants (TASK-02)."""
+"""Unit tests for LiveRepoMCP Pydantic v2 data contracts and security invariants (TASK-02)."""
 
 import unittest
 
 from pydantic import ValidationError
 
-from rmr.schemas import (
+from live_repo_mcp.schemas import (
     EvidenceItem,
     EvidenceTarget,
     InspectEvidenceOutput,
@@ -35,7 +35,7 @@ class TestSchemas(unittest.TestCase):
 
     # --- ProjectConfig ---
     def test_project_config_defaults(self):
-        cfg = ProjectConfig(project_id="rmr", root_path=".")
+        cfg = ProjectConfig(project_id="live-repo-mcp", root_path=".")
         self.assertEqual(cfg.language, "python")
         self.assertEqual(cfg.entry_docs, [])
 
@@ -52,40 +52,40 @@ class TestSchemas(unittest.TestCase):
 
     def test_project_config_missing_required(self):
         with self.assertRaises(ValidationError):
-            ProjectConfig(project_id="rmr")  # missing root_path
+            ProjectConfig(project_id="live-repo-mcp")  # missing root_path
 
     # --- InvestigateInput ---
     def test_investigate_input_valid(self):
-        inp = InvestigateInput(project_id="rmr", mode="outline")
+        inp = InvestigateInput(project_id="live-repo-mcp", mode="outline")
         self.assertEqual(inp.query, "")
         self.assertIsNone(inp.subpath)
         self.assertEqual(inp.max_results, 30)
 
         for mode in ("outline", "symbol", "grep", "ast"):
-            obj = InvestigateInput(project_id="rmr", mode=mode)
+            obj = InvestigateInput(project_id="live-repo-mcp", mode=mode)
             self.assertEqual(obj.mode, mode)
 
     def test_investigate_input_invalid_mode(self):
         with self.assertRaises(ValidationError):
-            InvestigateInput(project_id="rmr", mode="invalid_mode")
+            InvestigateInput(project_id="live-repo-mcp", mode="invalid_mode")
 
     def test_investigate_input_max_results_bounds(self):
         # ge=1, le=50
         with self.assertRaises(ValidationError):
-            InvestigateInput(project_id="rmr", mode="grep", max_results=0)
+            InvestigateInput(project_id="live-repo-mcp", mode="grep", max_results=0)
 
         with self.assertRaises(ValidationError):
-            InvestigateInput(project_id="rmr", mode="grep", max_results=51)
+            InvestigateInput(project_id="live-repo-mcp", mode="grep", max_results=51)
 
-        valid_min = InvestigateInput(project_id="rmr", mode="grep", max_results=1)
+        valid_min = InvestigateInput(project_id="live-repo-mcp", mode="grep", max_results=1)
         self.assertEqual(valid_min.max_results, 1)
 
-        valid_max = InvestigateInput(project_id="rmr", mode="grep", max_results=50)
+        valid_max = InvestigateInput(project_id="live-repo-mcp", mode="grep", max_results=50)
         self.assertEqual(valid_max.max_results, 50)
 
     # --- EvidenceTarget ---
     def test_evidence_target_defaults(self):
-        target = EvidenceTarget(kind="file_lines", path="src/rmr/schemas.py")
+        target = EvidenceTarget(kind="file_lines", path="src/live_repo_mcp/schemas.py")
         self.assertEqual(target.base_ref, "HEAD")
         self.assertEqual(target.target_ref, "WORKTREE")
         self.assertIsNone(target.start_line)
@@ -114,7 +114,7 @@ class TestSchemas(unittest.TestCase):
     def test_evidence_item_and_output(self):
         item = EvidenceItem(
             kind="file_lines",
-            path="src/rmr/schemas.py",
+            path="src/live_repo_mcp/schemas.py",
             line_range=(1, 50),
             content="print('hello')",
             content_sha256="abc123sha",
@@ -129,12 +129,12 @@ class TestSchemas(unittest.TestCase):
             worktree_fingerprint="aabbccddeeff",
         )
         output = InspectEvidenceOutput(
-            project_id="rmr",
+            project_id="live-repo-mcp",
             tree_state=state,
             evidence_items=[item],
         )
         dumped = output.model_dump()
-        self.assertEqual(dumped["project_id"], "rmr")
+        self.assertEqual(dumped["project_id"], "live-repo-mcp")
         self.assertEqual(len(dumped["evidence_items"]), 1)
         self.assertEqual(dumped["tree_state"]["head_commit"], "1234567")
 

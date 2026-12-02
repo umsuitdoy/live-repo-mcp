@@ -1,15 +1,15 @@
-"""Unit tests for RMR Project Registry (TASK-04)."""
+"""Unit tests for LiveRepoMCP Project Registry (TASK-04)."""
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-from rmr.core.registry import (
+from live_repo_mcp.core.registry import (
     find_default_config_path,
     get_project,
     load_projects_config,
 )
-from rmr.schemas import ProjectConfig
+from live_repo_mcp.schemas import ProjectConfig
 
 
 class TestRegistry(unittest.TestCase):
@@ -23,13 +23,13 @@ class TestRegistry(unittest.TestCase):
 
     def test_load_projects_config_default(self):
         configs = load_projects_config()
-        self.assertIn("rmr", configs)
-        rmr_cfg = configs["rmr"]
-        self.assertIsInstance(rmr_cfg, ProjectConfig)
-        self.assertEqual(rmr_cfg.project_id, "rmr")
-        self.assertEqual(rmr_cfg.root_path, ".")
-        self.assertEqual(rmr_cfg.language, "python")
-        self.assertIn("README.md", rmr_cfg.entry_docs)
+        self.assertIn("live-repo-mcp", configs)
+        repo_cfg = configs["live-repo-mcp"]
+        self.assertIsInstance(repo_cfg, ProjectConfig)
+        self.assertEqual(repo_cfg.project_id, "live-repo-mcp")
+        self.assertEqual(repo_cfg.root_path, ".")
+        self.assertEqual(repo_cfg.language, "python")
+        self.assertIn("README.md", repo_cfg.entry_docs)
 
     def test_load_projects_config_custom_file(self):
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
@@ -93,15 +93,15 @@ projects:
             bad_cfg.unlink(missing_ok=True)
 
     def test_get_project_success(self):
-        cfg = get_project("rmr")
-        self.assertEqual(cfg.project_id, "rmr")
+        cfg = get_project("live-repo-mcp")
+        self.assertEqual(cfg.project_id, "live-repo-mcp")
 
     def test_get_project_key_error_with_available(self):
         with self.assertRaises(KeyError) as ctx:
             get_project("unknown_project_999")
         err_msg = str(ctx.exception)
         self.assertIn("unknown_project_999", err_msg)
-        self.assertIn("rmr", err_msg)
+        self.assertIn("live-repo-mcp", err_msg)
 
 
 if __name__ == "__main__":

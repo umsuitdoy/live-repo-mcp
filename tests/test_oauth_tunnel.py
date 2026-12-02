@@ -16,9 +16,9 @@ import pytest
 import uvicorn
 from fastmcp import FastMCP
 
-from rmr._desktop_processes import oauth_mcp_ready
-from rmr.auth import RmrOAuthProvider
-from rmr.tunnel import (
+from live_repo_mcp._desktop_processes import oauth_mcp_ready
+from live_repo_mcp.auth import LiveRepoOAuthProvider
+from live_repo_mcp.tunnel import (
     ALLOWED_OAUTH_PATHS,
     LOOPBACK,
     MCP_PATH,
@@ -200,8 +200,8 @@ def test_allowed_paths_middleware_filters_raw_bytes_and_queries():
 
 
 def test_run_oauth_session_configures_uvicorn_and_guards():
-    mcp = FastMCP(name="rmr")
-    with patch("rmr.tunnel.uvicorn.run") as mock_run:
+    mcp = FastMCP(name="live-repo-mcp")
+    with patch("live_repo_mcp.tunnel.uvicorn.run") as mock_run:
         run_oauth_session(mcp, port=8765, public_domain="demo.ngrok.app")
 
     mock_run.assert_called_once()
@@ -221,7 +221,7 @@ def test_oauth_mcp_ready_probe(tmp_path: Path):
 
     # Unprotected server lacks OAuth metadata and returns 200/400 instead of 401 -> False
     plain_port = _free_port()
-    plain_app = FastMCP(name="rmr").http_app(
+    plain_app = FastMCP(name="live-repo-mcp").http_app(
         path=MCP_PATH, transport="streamable-http"
     )
     with _run_uvicorn(plain_app, plain_port):
@@ -229,14 +229,14 @@ def test_oauth_mcp_ready_probe(tmp_path: Path):
 
     # OAuth-protected server behind _AllowedPaths -> True
     oauth_port = _free_port()
-    provider = RmrOAuthProvider(
+    provider = LiveRepoOAuthProvider(
         base_url=f"http://{LOOPBACK}:{oauth_port}",
         client_id="client-1",
         client_secret="secret-1",
         owner_passcode="passcode-1",
         state_file=tmp_path / "state.json",
     )
-    oauth_http = FastMCP(name="rmr", auth=provider).http_app(
+    oauth_http = FastMCP(name="live-repo-mcp", auth=provider).http_app(
         path=MCP_PATH,
         transport="streamable-http",
         host_origin_protection=True,

@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from rmr.inspectors import (
+from live_repo_mcp.inspectors import (
     extract_directory_outline,
     extract_file_outline,
     find_symbol,
@@ -28,7 +28,7 @@ from rmr.inspectors import (
     run_ast_grep,
     run_ripgrep,
 )
-from rmr.schemas import EvidenceItem, TreeState
+from live_repo_mcp.schemas import EvidenceItem, TreeState
 
 
 def _run_git_cmd(cmd: list[str], cwd: Path) -> str:
@@ -366,7 +366,7 @@ class TestSearchCli:
             assert kwargs.get("shell") is False
             return orig_run(cmd, *args, **kwargs)
 
-        with patch("rmr.inspectors.search_cli.subprocess.run", side_effect=spy_run):
+        with patch("live_repo_mcp.inspectors.search_cli.subprocess.run", side_effect=spy_run):
             for malicious_query in ["-e", "--pcre2", "-v", "--invalid-flag-attempt"]:
                 matches, trunc = run_ripgrep(tmp_path, malicious_query, max_results=5)
                 assert matches == []
@@ -383,7 +383,7 @@ class TestSearchCli:
         sample.write_text("def target_func():\n    return 42\n", encoding="utf-8")
 
         with patch(
-            "rmr.inspectors.search_cli.subprocess.run",
+            "live_repo_mcp.inspectors.search_cli.subprocess.run",
             side_effect=FileNotFoundError("Executable not found"),
         ):
             rg_matches, rg_trunc = run_ripgrep(tmp_path, "target_func", max_results=5)

@@ -19,14 +19,14 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.exceptions import ToolError
 
-from rmr.app import main
-from rmr.core.write_guard import WriteGate
-from rmr.desktop_config import (
+from live_repo_mcp.app import main
+from live_repo_mcp.core.write_guard import WriteGate
+from live_repo_mcp.desktop_config import (
     generate_client_id,
     generate_client_secret,
     generate_owner_passcode,
 )
-from rmr.tunnel import LOOPBACK
+from live_repo_mcp.tunnel import LOOPBACK
 
 PUBLIC_DOMAIN = "example.test"
 REDIRECT_URI = "https://vertexaisearch.cloud.google.com/oauth-redirect"
@@ -35,10 +35,10 @@ REDIRECT_URI = "https://vertexaisearch.cloud.google.com/oauth-redirect"
 @pytest.mark.parametrize(
     "missing_var",
     [
-        "RMR_OAUTH_CLIENT_ID",
-        "RMR_OAUTH_CLIENT_SECRET",
-        "RMR_OAUTH_OWNER_PASSCODE",
-        "RMR_SESSION_DOMAIN",
+        "LIVE_REPO_MCP_OAUTH_CLIENT_ID",
+        "LIVE_REPO_MCP_OAUTH_CLIENT_SECRET",
+        "LIVE_REPO_MCP_OAUTH_OWNER_PASSCODE",
+        "LIVE_REPO_MCP_SESSION_DOMAIN",
     ],
 )
 def test_session_rejects_missing_oauth_env_without_disclosing_secrets(
@@ -47,10 +47,10 @@ def test_session_rejects_missing_oauth_env_without_disclosing_secrets(
     secret = generate_client_secret()
     passcode = generate_owner_passcode()
     env = {
-        "RMR_OAUTH_CLIENT_ID": generate_client_id(),
-        "RMR_OAUTH_CLIENT_SECRET": secret,
-        "RMR_OAUTH_OWNER_PASSCODE": passcode,
-        "RMR_SESSION_DOMAIN": PUBLIC_DOMAIN,
+        "LIVE_REPO_MCP_OAUTH_CLIENT_ID": generate_client_id(),
+        "LIVE_REPO_MCP_OAUTH_CLIENT_SECRET": secret,
+        "LIVE_REPO_MCP_OAUTH_OWNER_PASSCODE": passcode,
+        "LIVE_REPO_MCP_SESSION_DOMAIN": PUBLIC_DOMAIN,
     }
     for k, v in env.items():
         if k == missing_var:
@@ -206,17 +206,17 @@ def test_oauth_session_e2e_bearer_and_live_write_gate_and_no_secret_logs(tmp_pat
     output = tmp_path / "server.log"
     env = {
         **os.environ,
-        "RMR_OAUTH_CLIENT_ID": client_id,
-        "RMR_OAUTH_CLIENT_SECRET": client_secret,
-        "RMR_OAUTH_OWNER_PASSCODE": owner_passcode,
-        "RMR_SESSION_DOMAIN": PUBLIC_DOMAIN,
-        "RMR_OAUTH_STATE_FILE": str(tmp_path / "oauth-state.json"),
+        "LIVE_REPO_MCP_OAUTH_CLIENT_ID": client_id,
+        "LIVE_REPO_MCP_OAUTH_CLIENT_SECRET": client_secret,
+        "LIVE_REPO_MCP_OAUTH_OWNER_PASSCODE": owner_passcode,
+        "LIVE_REPO_MCP_SESSION_DOMAIN": PUBLIC_DOMAIN,
+        "LIVE_REPO_MCP_OAUTH_STATE_FILE": str(tmp_path / "oauth-state.json"),
         "FASTMCP_LOG_LEVEL": "INFO",
     }
     command = [
         sys.executable,
         "-m",
-        "rmr.app",
+        "live_repo_mcp.app",
         "--session-config",
         str(config),
         "--port",
