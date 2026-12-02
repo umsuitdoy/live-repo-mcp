@@ -91,3 +91,23 @@ def run():
         assert res["definition"] is not None
         assert res["truncated"] is True
         assert len(res["references"]) == 3
+
+    def test_find_symbol_truncates_long_docstring_and_ref_snippet(self, tmp_path: Path) -> None:
+        long_doc = "\n".join(f"Doc line {i}: " + ("d" * 80) for i in range(10))
+        (tmp_path / "defs.py").write_text(
+            f'def verbose_fn():\n    """\n{long_doc}\n    """\n    pass\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "caller.py").write_text(
+            f"from defs import verbose_fn\nres = verbose_fn()  # {'z' * 400}\n",
+            encoding="utf-8",
+        )
+
+        res = find_symbol(tmp_path, "verbose_fn", subpath="defs.py")
+        assert res["definition"] is not None
+        assert len(res["definition"]["docstring"]) <= 240
+        assert res["definition"]["docstring"].endswith("...")
+        caller_refs = [r for r in res["references"] if r["file"] == "caller.py" and r["line"] == 2]
+        assert caller_refs
+        assert len(caller_refs[0]["snippet"]) <= 200
+        assert caller_refs[0]["snippet"].endswith("...")

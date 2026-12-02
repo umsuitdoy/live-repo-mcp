@@ -7,6 +7,7 @@ import pytest
 from rmr.inspectors.ast_outline import (
     extract_directory_outline,
     extract_file_outline,
+    format_outlines_text,
 )
 
 
@@ -152,3 +153,25 @@ def no_doc():
     ) -> None:
         with pytest.raises((PermissionError, FileNotFoundError)):
             extract_directory_outline(tmp_path, subpath="../../etc/passwd")
+
+    def test_format_outlines_text_compact_and_preserves_self_cls(self, tmp_path: Path) -> None:
+        (tmp_path / "__init__.py").write_text("", encoding="utf-8")
+        long_doc = "Very detailed docstring " + ("x" * 200)
+        (tmp_path / "svc.py").write_text(
+            f'class Svc:\n    @classmethod\n    def build(cls, cfg):\n        """{long_doc}"""\n        pass\n\n    def run(self, x):\n        pass\n',
+            encoding="utf-8",
+        )
+        outlines, _ = extract_directory_outline(tmp_path)
+        text, is_truncated = format_outlines_text(outlines)
+        assert is_truncated is False
+        assert "__init__.py" not in text
+        assert "svc.py" in text
+        assert "class Svc [1-8]" in text
+        assert "def build(cls, cfg) [3-5] # Very detailed docstring" in text
+        assert "..." in text
+        assert "def run(self, x) [7-8]" in text
+        assert "# \n" not in text
+
+        capped_text, was_capped = format_outlines_text(outlines, max_bytes=40)
+        assert was_capped is True
+        assert "[... Truncated:" in capped_text

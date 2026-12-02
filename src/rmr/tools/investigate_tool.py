@@ -8,7 +8,7 @@ from fastmcp import FastMCP
 
 from rmr.core.path_guard import resolve_project_file, resolve_read_path
 from rmr.core.registry import get_project, resolve_project_root
-from rmr.inspectors.ast_outline import extract_directory_outline
+from rmr.inspectors.ast_outline import extract_directory_outline, format_outlines_text
 from rmr.inspectors.codegraph import trace_calls, trace_impact
 from rmr.inspectors.git_cli import get_tree_state
 from rmr.inspectors.search_cli import run_ast_grep, run_ripgrep
@@ -87,15 +87,16 @@ def investigate_codebase(
         }
 
     if req.mode == "outline":
-        outlines, is_truncated = extract_directory_outline(
+        outlines, files_truncated = extract_directory_outline(
             root, subpath=req.subpath, max_results=req.max_results
         )
+        outline_text, text_truncated = format_outlines_text(outlines)
         return {
             "project_id": proj.project_id,
             "mode": "outline",
             "tree_state": tree_state.model_dump(),
-            "outlines": outlines,
-            "truncated": is_truncated,
+            "outline": outline_text,
+            "truncated": files_truncated or text_truncated,
         }
 
     if req.mode == "symbol":
@@ -163,12 +164,10 @@ def register_investigate_tool(
             "openWorldHint": False,
         },
         description=(
-            "Tier 2 codebase investigation: "
-            "'outline' (class/function signatures and docstrings), 'symbol' (definitions and references via Jedi), "
-            "'grep' (text/regex search), 'ast' (structural syntax patterns), "
-            "'callers' (incoming calls), 'callees' (outgoing calls), 'impact' (affected dependents). "
-            "For callers/callees/impact, pass the symbol name in query and use subpath to select the "
-            "defining file when names overlap. Impact uses depth 1–5 (default 2). These modes require a local CodeGraph index."
+            "Tier 2 investigation: 'outline' (compact Python class/function signatures), "
+            "'symbol' (Jedi defs/refs), 'grep' (regex search), 'ast' (ast-grep), "
+            "'callers'/'callees'/'impact' (CodeGraph index; pass symbol in query, optional subpath "
+            "for defining file; impact depth 1–5, default 2)."
         ),
     )
     def investigate_codebase_tool(

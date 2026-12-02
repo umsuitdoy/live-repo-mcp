@@ -87,12 +87,13 @@ def test_investigate_outline(mock_investigate_env):
     assert res["mode"] == "outline"
     assert "tree_state" in res
     assert res["truncated"] is False
-    assert len(res["outlines"]) >= 2
-
-    math_outline = next(o for o in res["outlines"] if "math_utils.py" in o["file"])
-    symbol_names = [s["name"] for s in math_outline["symbols"]]
-    assert "MathEngine" in symbol_names
-    assert "calculate_square" in symbol_names
+    outline_text = res["outline"]
+    assert isinstance(outline_text, str)
+    assert "src/math_utils.py" in outline_text
+    assert "src/runner.py" in outline_text
+    assert "class MathEngine" in outline_text
+    assert "def add(self, a, b)" in outline_text
+    assert "def calculate_square(x)" in outline_text
 
 
 def test_investigate_outline_subpath(mock_investigate_env):
@@ -103,8 +104,8 @@ def test_investigate_outline_subpath(mock_investigate_env):
         subpath="src/math_utils.py",
         config_path=cfg,
     )
-    assert len(res["outlines"]) == 1
-    assert "math_utils.py" in res["outlines"][0]["file"]
+    assert "src/math_utils.py" in res["outline"]
+    assert "runner.py" not in res["outline"]
 
 
 def test_investigate_symbol(mock_investigate_env):

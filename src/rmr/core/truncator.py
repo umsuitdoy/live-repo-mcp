@@ -1,8 +1,12 @@
 """Payload truncation for RMR LLM context protection."""
 
+import json
+
 __all__ = [
-    "truncate_text_lines",
+    "truncate_items_by_bytes",
     "truncate_list",
+    "truncate_snippet",
+    "truncate_text_lines",
 ]
 
 
@@ -74,3 +78,57 @@ def truncate_list(items: list, max_count: int = 50) -> tuple[list, bool]:
     if len(items) <= max_count:
         return items, False
     return items[:max_count], True
+
+
+def truncate_snippet(
+    text: str,
+    *,
+    max_chars: int = 200,
+    max_lines: int = 1,
+    strip: bool = True,
+) -> str:
+    """Truncate a code snippet or docstring to bounded lines and characters."""
+    cleaned = text.strip() if strip else text.rstrip("\r\n")
+    if not cleaned:
+        return ""
+
+    lines = cleaned.splitlines()
+    clipped = len(lines) > max_lines
+    if clipped:
+        lines = lines[:max_lines]
+    result = "\n".join(lines)
+
+    if len(result) > max_chars:
+        if max_chars <= 3:
+            return result[:max_chars]
+        return result[: max_chars - 3].rstrip() + "..."
+    if clipped:
+        if max_chars <= 3:
+            return result[:max_chars]
+        if len(result) + 3 <= max_chars:
+            return result + "..."
+        return result[: max_chars - 3].rstrip() + "..."
+    return result
+
+
+def truncate_items_by_bytes(
+    items: list[dict],
+    *,
+    max_bytes: int = 8192,
+) -> tuple[list[dict], bool]:
+    """Keep leading dict items whose compact JSON fits within max_bytes (at least 1 item)."""
+    if not items:
+        return [], False
+
+    kept: list[dict] = []
+    used_bytes = 2  # JSON array brackets '[]'
+    for item in items:
+        item_bytes = len(
+            json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        extra = 1 if kept else 0
+        if kept and used_bytes + extra + item_bytes > max_bytes:
+            return kept, True
+        kept.append(item)
+        used_bytes += extra + item_bytes
+    return kept, False

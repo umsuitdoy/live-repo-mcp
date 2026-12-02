@@ -3,7 +3,9 @@
 import unittest
 
 from rmr.core.truncator import (
+    truncate_items_by_bytes,
     truncate_list,
+    truncate_snippet,
     truncate_text_lines,
 )
 
@@ -70,6 +72,29 @@ class TestTruncator(unittest.TestCase):
         res, is_tr = truncate_list(items_gen, max_count=50)  # type: ignore
         self.assertTrue(is_tr)
         self.assertEqual(len(res), 50)
+
+    def test_truncate_snippet_bounds_lines_and_chars(self):
+        self.assertEqual(truncate_snippet("   hello world  \n"), "hello world")
+        long_line = "x" * 300
+        clipped = truncate_snippet(long_line, max_chars=50)
+        self.assertEqual(len(clipped), 50)
+        self.assertTrue(clipped.endswith("..."))
+
+        multi = "line1\nline2\nline3\nline4"
+        clipped_multi = truncate_snippet(multi, max_chars=200, max_lines=2)
+        self.assertEqual(clipped_multi, "line1\nline2...")
+
+    def test_truncate_items_by_bytes(self):
+        items = [{"file": f"f{i}.py", "line": i, "snippet": "a" * 80} for i in range(10)]
+        kept, is_tr = truncate_items_by_bytes(items, max_bytes=300)
+        self.assertTrue(is_tr)
+        self.assertGreaterEqual(len(kept), 1)
+        self.assertLess(len(kept), len(items))
+
+        # Always preserves at least 1 item even when a single item exceeds max_bytes
+        kept_one, is_tr_one = truncate_items_by_bytes(items[:1], max_bytes=10)
+        self.assertFalse(is_tr_one)
+        self.assertEqual(len(kept_one), 1)
 
 
 if __name__ == "__main__":

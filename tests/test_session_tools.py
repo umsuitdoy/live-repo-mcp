@@ -43,6 +43,7 @@ def session_repos(tmp_path: Path) -> tuple[Path, Path, Path]:
 def test_session_tools_use_the_startup_registry(session_repos):
     registry, _, second = session_repos
     app = create_session_app(registry)
+    assert "Active project_id: 'selected'" in (app.instructions or "")
     _write_registry(registry, "other", second)
 
     async def verify():
@@ -76,7 +77,8 @@ def test_session_tools_use_the_startup_registry(session_repos):
             outline = await client.call_tool(
                 "investigate_codebase", {"project_id": "selected", "mode": "outline"}
             )
-            assert outline.data["outlines"][0]["symbols"][0]["name"] == "included"
+            assert "main.py" in outline.data["outline"]
+            assert "def included()" in outline.data["outline"]
             evidence = await client.call_tool(
                 "inspect_evidence",
                 {
@@ -186,7 +188,8 @@ def test_overview_and_outline_ignore_outside_symlinks(session_repos):
     assert overview["entry_docs"][0]["files"] == []
     assert overview["files"] == ["main.py"]
     outline = investigate_codebase("selected", "outline", config_path=registry)
-    assert [item["file"] for item in outline["outlines"]] == ["main.py"]
+    assert "main.py" in outline["outline"]
+    assert "outside.py" not in outline["outline"]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows directory junction")

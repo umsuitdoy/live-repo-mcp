@@ -6,11 +6,16 @@ import subprocess
 from pathlib import Path
 
 from rmr.core.path_guard import resolve_project_file, resolve_read_path
+from rmr.core.truncator import truncate_items_by_bytes, truncate_snippet
 
 __all__ = ["run_ast_grep", "run_ripgrep"]
 
 IGNORED_DIRS = {".git", ".hg", ".svn", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"}
 SAFE_LANG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+#.-]*$")
+MAX_GREP_SNIPPET_CHARS = 200
+MAX_AST_SNIPPET_LINES = 5
+MAX_AST_SNIPPET_CHARS = 240
+MAX_SEARCH_BYTES = 8192
 
 
 def _normalize_match_path(raw_file: str | Path, target_input: Path, resolved: Path | None) -> str:
@@ -59,10 +64,17 @@ def _python_grep_fallback(target_input: Path, resolved: Path, query: str, limit:
         norm = _normalize_match_path(file_path, target_input, resolved)
         for lineno, line_text in enumerate(content.splitlines(), start=1):
             if regex.search(line_text):
-                matches.append({"file": norm, "line": lineno, "snippet": line_text.rstrip("\r\n")})
+                matches.append({
+                    "file": norm,
+                    "line": lineno,
+                    "snippet": truncate_snippet(
+                        line_text, max_chars=MAX_GREP_SNIPPET_CHARS, max_lines=1, strip=True
+                    ),
+                })
                 if len(matches) > limit:
-                    return matches[:limit], True
-    return matches, False
+                    bounded, _ = truncate_items_by_bytes(matches[:limit], max_bytes=MAX_SEARCH_BYTES)
+                    return bounded, True
+    return truncate_items_by_bytes(matches, max_bytes=MAX_SEARCH_BYTES)
 
 
 def _exec_cli(cmd: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
@@ -107,11 +119,17 @@ def run_ripgrep(
             matches.append({
                 "file": _normalize_match_path(raw_file, target_input, resolved),
                 "line": int(data.get("line_number", 0)),
-                "snippet": data.get("lines", {}).get("text", "").rstrip("\r\n"),
+                "snippet": truncate_snippet(
+                    data.get("lines", {}).get("text", ""),
+                    max_chars=MAX_GREP_SNIPPET_CHARS,
+                    max_lines=1,
+                    strip=True,
+                ),
             })
             if len(matches) > limit:
-                return matches[:limit], True
-    return matches, False
+                bounded, _ = truncate_items_by_bytes(matches[:limit], max_bytes=MAX_SEARCH_BYTES)
+                return bounded, True
+    return truncate_items_by_bytes(matches, max_bytes=MAX_SEARCH_BYTES)
 
 
 def run_ast_grep(
@@ -155,8 +173,15 @@ def run_ast_grep(
         if not raw_file:
             continue
         line_no = int(item["line"]) if "line" in item else int(item.get("range", {}).get("start", {}).get("line", 0)) + 1
-        snippet = (item.get("lines") or item.get("text") or item.get("snippet") or "").rstrip("\r\n")
+        raw_snippet = item.get("lines") or item.get("text") or item.get("snippet") or ""
+        snippet = truncate_snippet(
+            raw_snippet,
+            max_chars=MAX_AST_SNIPPET_CHARS,
+            max_lines=MAX_AST_SNIPPET_LINES,
+            strip=False,
+        )
         matches.append({"file": _normalize_match_path(raw_file, target_input, resolved), "line": line_no, "snippet": snippet})
         if len(matches) > limit:
-            return matches[:limit], True
-    return matches, False
+            bounded, _ = truncate_items_by_bytes(matches[:limit], max_bytes=MAX_SEARCH_BYTES)
+            return bounded, True
+    return truncate_items_by_bytes(matches, max_bytes=MAX_SEARCH_BYTES)

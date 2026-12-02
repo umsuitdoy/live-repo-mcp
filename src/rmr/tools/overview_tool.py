@@ -60,7 +60,7 @@ def _get_entry_docs_summary(root: Path, entry_docs: list[str]) -> list[dict[str,
         if target.is_file():
             try:
                 ev = read_file_lines(root, rel_path=norm, start_line=1, end_line=40, max_lines=40, max_bytes=4096)
-                results.append({"path": norm, "kind": "file", "content": ev.content, "content_sha256": ev.content_sha256, "truncated": ev.truncated})
+                results.append({"path": norm, "kind": "file", "content": ev.content, "truncated": ev.truncated})
             except (OSError, ValueError, RuntimeError) as exc:
                 results.append({"path": norm, "kind": "file", "error": str(exc)})
         elif target.is_dir():
@@ -136,8 +136,8 @@ def get_project_overview(
         "total_files": len(all_files),
         "files": truncated_files,
         "files_truncated": is_truncated,
-        "entry_docs": _get_entry_docs_summary(root, proj.entry_docs),
-        "adrs": _get_project_adrs(root),
+        "entry_docs": [] if subpath else _get_entry_docs_summary(root, proj.entry_docs),
+        "adrs": [] if subpath else _get_project_adrs(root),
     }
 
 
@@ -158,8 +158,8 @@ def register_overview_tool(
             "openWorldHint": False,
         },
         description=(
-            "Get a Tier 1 project overview: list registered projects (when project_id is omitted) "
-            "or return the file tree, entry documents (entry_docs), ADRs, and working tree state (tree_state)."
+            "Tier 1 overview: list projects when project_id is omitted, "
+            "or return files, tree_state, and (at root) entry_docs and ADRs."
         ),
     )
     def get_project_overview_tool(

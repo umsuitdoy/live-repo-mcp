@@ -153,3 +153,39 @@ class TestSearchCli:
 
         with pytest.raises(ValueError, match="Invalid language"):
             run_ast_grep(tmp_path, "def $F(): $$$", language="--malicious-flag")
+
+    def test_search_truncates_long_snippets_and_enforces_byte_cap(self, tmp_path: Path) -> None:
+        minified = tmp_path / "bundle.js"
+        minified.write_text("var a = 1; " + ("x" * 1000) + " needle_token " + ("y" * 1000) + "\n", encoding="utf-8")
+
+        with patch(
+            "rmr.inspectors.search_cli.subprocess.run",
+            side_effect=FileNotFoundError("rg missing"),
+        ):
+            matches, trunc = run_ripgrep(tmp_path, "needle_token", max_results=5)
+            assert trunc is False
+            assert len(matches) == 1
+            assert len(matches[0]["snippet"]) <= 200
+            assert matches[0]["snippet"].endswith("...")
+
+        # AST-grep multi-line body snippet and total byte budget
+        big_body = "\n".join(f"    line_{i} = {'z' * 60}" for i in range(20))
+        fake_items = [
+            {
+                "file": f"src/mod_{i}.py",
+                "range": {"start": {"line": i, "column": 0}},
+                "lines": f"def fn_{i}():\n{big_body}\n",
+            }
+            for i in range(45)
+        ]
+        fake_proc = subprocess.CompletedProcess(
+            args=["sg"], returncode=0, stdout=json.dumps(fake_items), stderr=""
+        )
+        with patch("rmr.inspectors.search_cli.subprocess.run", return_value=fake_proc):
+            ast_matches, ast_trunc = run_ast_grep(
+                Path("src"), "def $F(): $$$", language="python", max_results=50
+            )
+            assert ast_trunc is True
+            assert len(ast_matches) < 45
+            assert all(len(m["snippet"]) <= 240 for m in ast_matches)
+            assert all(len(m["snippet"].splitlines()) <= 5 for m in ast_matches)

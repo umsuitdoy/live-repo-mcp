@@ -21,8 +21,17 @@ from rmr.schemas import (
 
 __all__ = ["inspect_evidence", "register_evidence_tool"]
 
+MAX_ITEM_BYTES = 8192
+MAX_BATCH_EVIDENCE_BYTES = 24576
+MIN_ITEM_BUDGET_BYTES = 256
 
-def _process_target(root: Path, target: EvidenceTarget | dict[str, Any]) -> EvidenceItem:
+
+def _process_target(
+    root: Path,
+    target: EvidenceTarget | dict[str, Any],
+    *,
+    max_bytes: int = MAX_ITEM_BYTES,
+) -> EvidenceItem:
     """Process a single evidence extraction target (file_lines, symbol, or git_diff)."""
     t = target if isinstance(target, EvidenceTarget) else EvidenceTarget(**target)
     norm_path = t.path.replace("\\", "/")
@@ -30,12 +39,26 @@ def _process_target(root: Path, target: EvidenceTarget | dict[str, Any]) -> Evid
     # Guard against path traversal for every target
     resolve_read_path(root, norm_path, allow_missing=True)
 
+    if max_bytes < MIN_ITEM_BUDGET_BYTES:
+        return EvidenceItem(
+            kind=t.kind,
+            path=norm_path,
+            line_range=None,
+            content_sha256=None,
+            content=(
+                f"[... Truncated: batch byte budget ({MAX_BATCH_EVIDENCE_BYTES} bytes) "
+                "exhausted; inspect this target separately ...]"
+            ),
+            truncated=True,
+        )
+
     if t.kind == "file_lines":
         return read_file_lines(
             root,
             rel_path=norm_path,
             start_line=t.start_line,
             end_line=t.end_line,
+            max_bytes=max_bytes,
         )
 
     if t.kind == "symbol":
@@ -45,6 +68,7 @@ def _process_target(root: Path, target: EvidenceTarget | dict[str, Any]) -> Evid
             root,
             rel_path=norm_path,
             symbol_name=t.symbol_name.strip(),
+            max_bytes=max_bytes,
         )
 
     if t.kind == "git_diff":
@@ -55,7 +79,7 @@ def _process_target(root: Path, target: EvidenceTarget | dict[str, Any]) -> Evid
             target_ref=t.target_ref,
         )
         sha256_hex = hashlib.sha256(raw_diff.encode("utf-8")).hexdigest()
-        content, is_truncated = truncate_text_lines(raw_diff, max_lines=200, max_bytes=8192)
+        content, is_truncated = truncate_text_lines(raw_diff, max_lines=200, max_bytes=max_bytes)
         return EvidenceItem(
             kind="git_diff",
             path=norm_path,
@@ -83,7 +107,14 @@ def inspect_evidence(
     root = resolve_project_root(proj, config_path=config_path, frozen=projects is not None)
     tree_state = get_tree_state(root)
 
-    items: list[EvidenceItem] = [_process_target(root, t) for t in targets]
+    items: list[EvidenceItem] = []
+    remaining_bytes = MAX_BATCH_EVIDENCE_BYTES
+    for target in targets:
+        budget = min(MAX_ITEM_BYTES, remaining_bytes)
+        item = _process_target(root, target, max_bytes=budget)
+        items.append(item)
+        if remaining_bytes >= MIN_ITEM_BUDGET_BYTES:
+            remaining_bytes = max(0, remaining_bytes - len(item.content.encode("utf-8")))
 
     output = InspectEvidenceOutput(
         project_id=proj.project_id,
@@ -110,9 +141,8 @@ def register_evidence_tool(
             "openWorldHint": False,
         },
         description=(
-            "Extract exact technical evidence (Tier 3) with SHA-256 content hashes "
-            "and working tree state: read line ranges ('file_lines'), extract symbol source ('symbol'), "
-            "or fetch a Git diff ('git_diff')."
+            "Tier 3 evidence with SHA-256 hashes and tree_state: "
+            "'file_lines' (line ranges), 'symbol' (source body), or 'git_diff'."
         ),
     )
     def inspect_evidence_tool(

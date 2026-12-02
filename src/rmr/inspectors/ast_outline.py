@@ -4,11 +4,16 @@ import ast
 from pathlib import Path
 
 from rmr.core.path_guard import resolve_project_file, resolve_read_path
-from rmr.core.truncator import truncate_list
+from rmr.core.truncator import truncate_list, truncate_snippet, truncate_text_lines
+
+OUTLINE_MAX_DOC_CHARS = 120
+OUTLINE_MAX_BYTES = 12288
+OUTLINE_MAX_LINES = 500
 
 __all__ = [
     "extract_directory_outline",
     "extract_file_outline",
+    "format_outlines_text",
 ]
 
 
@@ -115,3 +120,53 @@ def extract_directory_outline(
         extract_file_outline(file, rel_path) for file, rel_path in selected_files
     ]
     return outlines, is_truncated
+
+
+def _format_doc_suffix(doc: str) -> str:
+    clipped = truncate_snippet(doc, max_chars=OUTLINE_MAX_DOC_CHARS, max_lines=1)
+    return f" # {clipped}" if clipped else ""
+
+
+def format_outlines_text(
+    outlines: list[dict],
+    *,
+    max_bytes: int = OUTLINE_MAX_BYTES,
+    max_lines: int = OUTLINE_MAX_LINES,
+) -> tuple[str, bool]:
+    """Render structured file outlines into compact, LLM-friendly text preserving self/cls."""
+    lines: list[str] = []
+    single_file = len(outlines) == 1
+
+    for item in outlines:
+        file_path = item.get("file", "")
+        error = item.get("error")
+        symbols = item.get("symbols") or []
+
+        if error:
+            lines.append(f"{file_path}: ERROR: {error}")
+            continue
+        if not symbols:
+            if single_file:
+                lines.append(f"{file_path}: (no symbols)")
+            continue
+
+        lines.append(file_path)
+        for sym in symbols:
+            kind = sym.get("kind")
+            name = sym.get("name", "")
+            span = sym.get("lines") or [0, 0]
+            doc_suffix = _format_doc_suffix(sym.get("doc") or "")
+
+            if kind == "function":
+                args = ", ".join(sym.get("args") or [])
+                lines.append(f"  def {name}({args}) [{span[0]}-{span[1]}]{doc_suffix}")
+            elif kind == "class":
+                lines.append(f"  class {name} [{span[0]}-{span[1]}]{doc_suffix}")
+                for method in sym.get("methods") or []:
+                    m_name = method.get("name", "")
+                    m_args = ", ".join(method.get("args") or [])
+                    m_span = method.get("lines") or [0, 0]
+                    m_doc = _format_doc_suffix(method.get("doc") or "")
+                    lines.append(f"    def {m_name}({m_args}) [{m_span[0]}-{m_span[1]}]{m_doc}")
+
+    return truncate_text_lines("\n".join(lines), max_lines=max_lines, max_bytes=max_bytes)

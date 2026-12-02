@@ -7,7 +7,12 @@ import jedi
 import parso.cache
 
 from rmr.core.path_guard import resolve_project_file, resolve_read_path
-from rmr.core.truncator import truncate_list
+from rmr.core.truncator import truncate_items_by_bytes, truncate_list, truncate_snippet
+
+MAX_DOCSTRING_LINES = 2
+MAX_DOCSTRING_CHARS = 240
+MAX_REF_SNIPPET_CHARS = 200
+MAX_REFS_BYTES = 8192
 
 __all__ = [
     "find_symbol",
@@ -86,7 +91,13 @@ def _format_definition(target_def, root: Path) -> tuple[dict | None, Path | None
         end = target_def.get_definition_end_position()
         l_start = start[0] if start else target_def.line
         l_end = max(l_start, end[0] if end else target_def.line)
-        doc = (target_def.docstring(raw=True) or target_def.docstring() or "").strip()
+        raw_doc = (target_def.docstring(raw=True) or target_def.docstring() or "").strip()
+        doc = truncate_snippet(
+            raw_doc,
+            max_chars=MAX_DOCSTRING_CHARS,
+            max_lines=MAX_DOCSTRING_LINES,
+            strip=True,
+        )
         return {
             "file": def_path.relative_to(root).as_posix(),
             "line_start": l_start,
@@ -156,18 +167,26 @@ def find_symbol(
                 {
                     "file": rel,
                     "line": ref.line,
-                    "snippet": (ref.get_line_code() or "").strip(),
+                    "snippet": truncate_snippet(
+                        ref.get_line_code() or "",
+                        max_chars=MAX_REF_SNIPPET_CHARS,
+                        max_lines=1,
+                        strip=True,
+                    ),
                 }
             )
     except JEDI_ERRORS:
         ref_items = []
 
-    truncated_refs, is_truncated = truncate_list(
+    truncated_refs, count_truncated = truncate_list(
         ref_items, max_count=min(max_results, 50)
+    )
+    bounded_refs, bytes_truncated = truncate_items_by_bytes(
+        truncated_refs, max_bytes=MAX_REFS_BYTES
     )
     return {
         "symbol": symbol_name,
         "definition": definition_dict,
-        "references": truncated_refs,
-        "truncated": is_truncated,
+        "references": bounded_refs,
+        "truncated": count_truncated or bytes_truncated,
     }

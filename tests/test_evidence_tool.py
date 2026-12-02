@@ -199,6 +199,27 @@ def test_inspect_evidence_hard_truncation(mock_evidence_env):
     assert "[... Truncated:" in item["content"]
 
 
+def test_inspect_evidence_batch_byte_budget(mock_evidence_env):
+    cfg = mock_evidence_env["config_path"]
+    repo = mock_evidence_env["repo_dir"]
+    big_content = "\n".join(f"row_{i} = {'x' * 80}" for i in range(120)) + "\n"
+    for idx in range(5):
+        (repo / "src" / f"big_{idx}.py").write_text(big_content, encoding="utf-8")
+
+    targets = [{"kind": "file_lines", "path": f"src/big_{idx}.py"} for idx in range(5)]
+    res = inspect_evidence(
+        project_id="evidence_sample",
+        targets=targets,
+        config_path=cfg,
+    )
+    items = res["evidence_items"]
+    assert len(items) == 5
+    assert items[-1]["truncated"] is True
+    assert "batch byte budget" in items[-1]["content"]
+    total_content_bytes = sum(len(i["content"].encode("utf-8")) for i in items)
+    assert total_content_bytes <= 26500
+
+
 def test_inspect_evidence_path_traversal_blocked(mock_evidence_env):
     cfg = mock_evidence_env["config_path"]
     with pytest.raises(PermissionError):

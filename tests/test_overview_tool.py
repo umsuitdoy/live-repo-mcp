@@ -97,7 +97,7 @@ def test_get_project_overview_custom_config(mock_project_env):
     readme_doc = next(d for d in entry_docs if d["path"] == "README.md")
     assert readme_doc["kind"] == "file"
     assert "Sample Project" in readme_doc["content"]
-    assert len(readme_doc["content_sha256"]) == 64
+    assert "content_sha256" not in readme_doc
 
     dir_doc = next(d for d in entry_docs if d["path"] == "docs")
     assert dir_doc["kind"] == "directory"
@@ -119,6 +119,8 @@ def test_get_project_overview_subpath_filtering(mock_project_env):
     cfg_path = mock_project_env["config_path"]
     res = get_project_overview(project_id="sample", subpath="src", config_path=cfg_path)
     assert res["files"] == ["src/main.py"]
+    assert res["entry_docs"] == []
+    assert res["adrs"] == []
 
 
 def test_get_project_overview_path_traversal_blocked(mock_project_env):

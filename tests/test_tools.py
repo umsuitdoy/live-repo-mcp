@@ -153,10 +153,10 @@ def test_tool_investigate_codebase_all_modes(sample_rmr_env):
     res_outline = investigate_codebase(project_id="sample_project", mode="outline", config_path=cfg)
     assert res_outline["mode"] == "outline"
     assert "tree_state" in res_outline
-    main_outline = next(o for o in res_outline["outlines"] if "main.py" in o["file"])
-    names = [s["name"] for s in main_outline["symbols"]]
-    assert "AppServer" in names
-    assert "create_server" in names
+    assert "src/main.py" in res_outline["outline"]
+    assert "class AppServer" in res_outline["outline"]
+    assert "def start(self, port)" in res_outline["outline"]
+    assert "def create_server()" in res_outline["outline"]
 
     # 3.2. Symbol mode
     res_symbol = investigate_codebase(
